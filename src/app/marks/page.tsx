@@ -1,0 +1,365 @@
+'use client';
+
+import React, { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { AppShell } from '@/components/AppShell';
+import { Save, FileDown, Archive, Globe, Lock } from 'lucide-react';
+import { deriveGrade, roundPercentage } from '@/lib/calculations';
+
+interface ExamItem {
+  id: string;
+  name: string;
+  academic_year: string;
+  is_published: boolean;
+}
+
+interface ClassItem {
+  id: string;
+  name: string;
+  section: string;
+}
+
+interface SubjectItem {
+  id: string;
+  name: string;
+  max_marks: number;
+}
+
+interface StudentItem {
+  id: string;
+  roll_no: number;
+  admission_no: string;
+  full_name: string;
+  share_token: string;
+}
+
+export default function MarksPage() {
+  const router = useRouter();
+  const [school, setSchool] = useState<{ name: string; code: string } | null>(null);
+  const [user, setUser] = useState<{ fullName: string; role: string } | null>(null);
+  const [exams, setExams] = useState<ExamItem[]>([]);
+  const [classes, setClasses] = useState<ClassItem[]>([]);
+  const [examId, setExamId] = useState('');
+  const [classId, setClassId] = useState('');
+  const [students, setStudents] = useState<StudentItem[]>([]);
+  const [subjects, setSubjects] = useState<SubjectItem[]>([]);
+  // key: `${studentId}::${subjectId}` -> string value
+  const [grid, setGrid] = useState<Record<string, string>>({});
+  const [saving, setSaving] = useState(false);
+  const [savedMsg, setSavedMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    async function init() {
+      const [meRes, examRes, clsRes] = await Promise.all([
+        fetch('/api/auth/me'),
+        fetch('/api/exams'),
+        fetch('/api/classes'),
+      ]);
+      if (meRes.status === 401) {
+        router.push('/login');
+        return;
+      }
+      const me = await meRes.json();
+      const ex = await examRes.json();
+      const cls = await clsRes.json();
+      setSchool(me.school);
+      setUser(me.user);
+      const exList: ExamItem[] = ex.exams || [];
+      const clsList: ClassItem[] = cls.classes || [];
+      setExams(exList);
+      setClasses(clsList);
+      if (exList.length > 0) setExamId(exList[0].id);
+      if (clsList.length > 0) setClassId(clsList[0].id);
+    }
+    init();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (!examId || !classId) return;
+    setSavedMsg(null);
+    fetch(`/api/marks?examId=${examId}&classId=${classId}`)
+      .then((r) => r.json())
+      .then((data) => {
+        setStudents(data.students || []);
+        setSubjects(data.subjects || []);
+        const nextGrid: Record<string, string> = {};
+        for (const m of data.marks || []) {
+          nextGrid[`${m.student_id}::${m.subject_id}`] = String(
+            m.marks_obtained
+          );
+        }
+        setGrid(nextGrid);
+      });
+  }, [examId, classId]);
+
+  const activeExam = exams.find((e) => e.id === examId);
+
+  function updateCell(studentId: string, subjectId: string, value: string) {
+    setGrid((prev) => ({
+      ...prev,
+      [`${studentId}::${subjectId}`]: value,
+    }));
+    setSavedMsg(null);
+  }
+
+  async function handleSaveMarks() {
+    if (!examId || !classId) return;
+    setSaving(true);
+    setSavedMsg(null);
+    try {
+      const entries: Array<{
+        studentId: string;
+        subjectId: string;
+        marksObtained: number;
+        maxMarks: number;
+      }> = [];
+
+      for (const st of students) {
+        for (const sub of subjects) {
+          const raw = grid[`${st.id}::${sub.id}`];
+          if (raw !== undefined && raw !== '') {
+            const num = Number(raw);
+            if (!Number.isNaN(num) && num >= 0 && num <= sub.max_marks) {
+              entries.push({
+                studentId: st.id,
+                subjectId: sub.id,
+                marksObtained: num,
+                maxMarks: sub.max_marks,
+              });
+            }
+          }
+        }
+      }
+
+      const res = await fetch('/api/marks', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ examId, classId, entries }),
+      });
+
+      if (res.ok) {
+        setSavedMsg(`Saved ${entries.length} mark entries!`);
+      }
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function togglePublish() {
+    if (!activeExam) return;
+    const res = await fetch('/api/exams', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        examId: activeExam.id,
+        isPublished: !activeExam.is_published,
+      }),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      setExams((prev) =>
+        prev.map((e) => (e.id === data.exam.id ? data.exam : e))
+      );
+    }
+  }
+
+  return (
+    <AppShell
+      schoolName={school?.name}
+      schoolCode={school?.code}
+      userName={user?.fullName}
+      userRole={user?.role}
+    >
+      <div className="mb-5 flex flex-col justify-between gap-3 lg:flex-row lg:items-center">
+        <div>
+          <h1 className="text-xl font-extrabold tracking-tight text-slate-900">
+            Exam Marks & Marksheet PDFs
+          </h1>
+          <p className="text-sm text-slate-500">
+            Enter absolute marks inline; totals, percentages, and grades update automatically.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={examId}
+            onChange={(e) => setExamId(e.target.value)}
+            data-testid="marks-exam-select"
+            className="min-h-[44px] rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-semibold text-slate-800 shadow-xs outline-none transition focus:border-orange-500 focus:ring-2 focus:ring-orange-100"
+          >
+            {exams.map((ex) => (
+              <option key={ex.id} value={ex.id}>
+                {ex.name} ({ex.is_published ? 'Published' : 'Draft'})
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={classId}
+            onChange={(e) => setClassId(e.target.value)}
+            data-testid="marks-class-select"
+            className="min-h-[44px] rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-semibold text-slate-800 shadow-xs outline-none transition focus:border-orange-500 focus:ring-2 focus:ring-orange-100"
+          >
+            {classes.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name} - {c.section}
+              </option>
+            ))}
+          </select>
+
+          {activeExam && (
+            <button
+              type="button"
+              onClick={togglePublish}
+              data-testid="publish-exam-btn"
+              className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold shadow-xs transition active:scale-[0.98] ${
+                activeExam.is_published
+                  ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
+                  : 'bg-slate-800 text-white hover:bg-slate-900'
+              }`}
+            >
+              {activeExam.is_published ? (
+                <>
+                  <Globe className="h-3.5 w-3.5" />
+                  Published
+                </>
+              ) : (
+                <>
+                  <Lock className="h-3.5 w-3.5" />
+                  Publish Exam
+                </>
+              )}
+            </button>
+          )}
+
+          {examId && classId && (
+            <a
+              href={`/api/marks/pdf?examId=${examId}&classId=${classId}&bulk=true`}
+              data-testid="bulk-pdf-btn"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 shadow-xs transition hover:bg-slate-50 active:scale-[0.98]"
+            >
+              <Archive className="h-3.5 w-3.5" />
+              Bulk ZIP PDFs
+            </a>
+          )}
+        </div>
+      </div>
+
+      {savedMsg && (
+        <div
+          data-testid="marks-saved-banner"
+          className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800 shadow-xs"
+        >
+          {savedMsg}
+        </div>
+      )}
+
+      {/* Spreadsheet-like Inline Grid */}
+      <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_2px_10px_-3px_rgba(15,23,42,0.06)]">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead className="border-b border-slate-200 bg-slate-50/90 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              <tr>
+                <th className="px-3.5 py-3.5">Roll</th>
+                <th className="px-3.5 py-3.5">Student</th>
+                {subjects.map((sub) => (
+                  <th key={sub.id} className="px-3 py-3.5 text-center">
+                    {sub.name}
+                    <div className="text-[10px] font-medium text-slate-400">
+                      /{sub.max_marks}
+                    </div>
+                  </th>
+                ))}
+                <th className="px-3.5 py-3.5 text-right">Total</th>
+                <th className="px-3.5 py-3.5 text-right">%</th>
+                <th className="px-3.5 py-3.5 text-center">Grade</th>
+                <th className="px-3.5 py-3.5 text-right">PDF</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {students.map((st) => {
+                let totalObt = 0;
+                let totalMax = 0;
+                for (const sub of subjects) {
+                  const val = Number(grid[`${st.id}::${sub.id}`] || 0);
+                  if (!Number.isNaN(val)) totalObt += val;
+                  totalMax += sub.max_marks;
+                }
+                const pct =
+                  totalMax > 0 ? roundPercentage((totalObt / totalMax) * 100) : 0;
+                const grade = deriveGrade(pct);
+
+                return (
+                  <tr key={st.id} className="transition hover:bg-slate-50/70">
+                    <td className="px-3.5 py-2.5 font-semibold text-slate-600">
+                      {st.roll_no}
+                    </td>
+                    <td className="px-3.5 py-2.5">
+                      <div className="font-bold text-slate-900">
+                        {st.full_name}
+                      </div>
+                      <div className="font-mono text-[11px] text-slate-400">
+                        {st.admission_no}
+                      </div>
+                    </td>
+                    {subjects.map((sub) => (
+                      <td key={sub.id} className="px-2 py-2 text-center">
+                        <input
+                          type="number"
+                          min={0}
+                          max={sub.max_marks}
+                          step="0.5"
+                          value={grid[`${st.id}::${sub.id}`] ?? ''}
+                          onChange={(e) =>
+                            updateCell(st.id, sub.id, e.target.value)
+                          }
+                          data-testid={`mark-input-${st.admission_no}-${sub.name}`}
+                          className="min-h-[40px] w-16 rounded-xl border border-slate-200 px-2 py-1 text-center text-sm font-bold text-slate-900 outline-none transition focus:border-orange-500 focus:ring-2 focus:ring-orange-100"
+                        />
+                      </td>
+                    ))}
+                    <td className="px-3.5 py-2.5 text-right font-extrabold text-slate-900">
+                      {totalObt} / {totalMax}
+                    </td>
+                    <td className="px-3.5 py-2.5 text-right font-bold text-slate-700">
+                      {pct.toFixed(2)}%
+                    </td>
+                    <td className="px-3.5 py-2.5 text-center">
+                      <span className="rounded-md bg-blue-50 px-2 py-0.5 text-xs font-bold text-blue-700">
+                        {grade}
+                      </span>
+                    </td>
+                    <td className="px-3.5 py-2.5 text-right">
+                      <a
+                        href={`/api/marks/pdf?examId=${examId}&studentId=${st.id}`}
+                        data-testid={`pdf-btn-${st.admission_no}`}
+                        className="inline-flex min-h-[36px] items-center gap-1 rounded-xl bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-700 transition hover:bg-orange-100 hover:text-orange-700"
+                      >
+                        <FileDown className="h-3.5 w-3.5" />
+                        PDF
+                      </a>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div className="mt-4 flex justify-end">
+        <button
+          type="button"
+          onClick={handleSaveMarks}
+          disabled={saving || students.length === 0}
+          data-testid="save-marks-btn"
+          className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-orange-600 px-6 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-orange-700 active:scale-[0.98] disabled:opacity-50"
+        >
+          <Save className="h-4 w-4" />
+          {saving ? 'Saving...' : 'Save All Marks'}
+        </button>
+      </div>
+    </AppShell>
+  );
+}
