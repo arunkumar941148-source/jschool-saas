@@ -65,13 +65,29 @@ export async function POST(req: NextRequest) {
       },
     });
 
-    if (!user || !user.is_active) {
+    if (!user) {
       await recordAuthFailure(ip, loginCode);
       return NextResponse.json({ error: GENERIC_AUTH_ERROR }, { status: 401 });
     }
 
     const valid = await verifyPassword(password, user.password_hash);
     if (!valid) {
+      await recordAuthFailure(ip, loginCode);
+      return NextResponse.json({ error: GENERIC_AUTH_ERROR }, { status: 401 });
+    }
+
+    if (user.is_permanently_dismissed) {
+      return NextResponse.json(
+        {
+          error: user.suspension_reason
+            ? `Account permanently dismissed: ${user.suspension_reason}`
+            : 'Account permanently dismissed by school administration.',
+        },
+        { status: 403 }
+      );
+    }
+
+    if (!user.is_active) {
       await recordAuthFailure(ip, loginCode);
       return NextResponse.json({ error: GENERIC_AUTH_ERROR }, { status: 401 });
     }

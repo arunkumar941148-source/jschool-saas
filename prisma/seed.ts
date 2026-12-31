@@ -1,7 +1,10 @@
 import {
   PrismaClient,
   AttendanceStatus,
+  NoticeAudience,
   NoticeCategory,
+  NoticePriority,
+  PraiseRecipientType,
   UserRole,
 } from '@prisma/client';
 import bcrypt from 'bcryptjs';
@@ -485,6 +488,8 @@ async function main() {
           title: 'Mid-Term 2026-27 Results Published',
           body: 'Parents and students can now view subject-wise marks and download the official A4 PDF marksheet from their dashboard.',
           category: NoticeCategory.EXECUTIVE,
+          priority: NoticePriority.IMPORTANT,
+          audience: NoticeAudience.ALL_SCHOOL,
           target_class_id: null,
           created_by: owner.id,
         },
@@ -493,6 +498,8 @@ async function main() {
           title: 'Annual Science Exhibition — Jan 18',
           body: 'All Class 6, 7, and 8 students are invited to submit project models to their respective science teachers by Jan 12.',
           category: NoticeCategory.ROUTINE,
+          priority: NoticePriority.INFO,
+          audience: NoticeAudience.ALL_SCHOOL,
           target_class_id: null,
           created_by: clerk.id,
         },
@@ -501,10 +508,88 @@ async function main() {
           title: 'Class 6-A Parent-Teacher Meeting',
           body: 'PTM for Class 6-A will be held this Saturday from 9:30 AM to 12:30 PM in Room 104.',
           category: NoticeCategory.ROUTINE,
+          priority: NoticePriority.INFO,
+          audience: NoticeAudience.SPECIFIC_CLASS,
           target_class_id: createdClasses[0].cls.id,
           created_by: clerk.id,
         },
       ],
+    });
+  }
+
+  // Ensure a sample URGENT STAFF_ONLY notice exists for audience filtering checks
+  const existingStaffNotice = await prisma.notice.findFirst({
+    where: {
+      school_id: gsaSchool.id,
+      audience: NoticeAudience.STAFF_ONLY,
+    },
+  });
+  if (!existingStaffNotice) {
+    await prisma.notice.create({
+      data: {
+        school_id: gsaSchool.id,
+        title: 'Faculty Review Meeting — 3:30 PM',
+        body: 'All teachers and clerks are requested to assemble in the Principal conference room at 3:30 PM today.',
+        category: NoticeCategory.EXECUTIVE,
+        priority: NoticePriority.URGENT,
+        audience: NoticeAudience.STAFF_ONLY,
+        created_by: owner.id,
+      },
+    });
+  }
+
+  // 8b. Sample Temporary Student Rustication (GSA-6A-004)
+  const rusticatedCandidate = allStudents.find(
+    (s) => s.admissionNo === 'GSA-6A-004'
+  );
+  if (rusticatedCandidate) {
+    const today = new Date();
+    const fromDate = new Date(
+      Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - 1)
+    );
+    const toDate = new Date(
+      Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + 5)
+    );
+    await prisma.student.update({
+      where: { id: rusticatedCandidate.id },
+      data: {
+        is_permanently_rusticated: false,
+        rusticated_from: fromDate,
+        rusticated_to: toDate,
+        rustication_reason: 'Temporary disciplinary suspension (demo sample).',
+      },
+    });
+  }
+
+  // 8c. Sample Student & Teacher Praises
+  const existingPraisesCount = await prisma.praise.count({
+    where: { school_id: gsaSchool.id },
+  });
+  if (existingPraisesCount === 0) {
+    const firstStudent = allStudents.find((s) => s.admissionNo === 'GSA-6A-001');
+    if (firstStudent) {
+      await prisma.praise.create({
+        data: {
+          school_id: gsaSchool.id,
+          recipient_type: PraiseRecipientType.STUDENT,
+          student_id: firstStudent.id,
+          title: 'Best Attendance & Discipline',
+          message:
+            'Keep up your outstanding consistency and classroom leadership this term!',
+          given_by: owner.id,
+        },
+      });
+    }
+    await prisma.praise.create({
+      data: {
+        school_id: gsaSchool.id,
+        recipient_type: PraiseRecipientType.TEACHER,
+        user_id: teacher1.id,
+        title: 'Outstanding Teaching',
+        message:
+          'Thank you for consistently completing attendance on time and mentoring Class 6-A.',
+        given_by: owner.id,
+      },
     });
   }
 

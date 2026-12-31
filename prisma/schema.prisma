@@ -27,6 +27,25 @@ enum NoticeCategory {
   EXECUTIVE
 }
 
+enum NoticePriority {
+  INFO
+  IMPORTANT
+  URGENT
+}
+
+enum NoticeAudience {
+  ALL_SCHOOL
+  SPECIFIC_CLASS
+  STAFF_ONLY
+  SPECIFIC_STUDENT
+  SPECIFIC_PARENT
+}
+
+enum PraiseRecipientType {
+  STUDENT
+  TEACHER
+}
+
 model School {
   id                  String   @id @default(uuid()) @db.Uuid
   name                String
@@ -52,24 +71,29 @@ model School {
   login_code_counters LoginCodeCounter[]
   pin_reset_audits    PinResetAudit[]
   staff_attendances   StaffAttendance[]
+  praises             Praise[]
 
   @@map("schools")
 }
 
 model User {
-  id              String   @id @default(uuid()) @db.Uuid
-  school_id       String   @db.Uuid
-  login_code      String   @unique
-  full_name       String
-  email           String?  @unique
-  phone           String?
-  password_hash   String
-  role            UserRole
-  is_active       Boolean  @default(true)
-  must_change_pin Boolean  @default(false)
-  token_version   Int      @default(1)
-  created_at      DateTime @default(now())
-  updated_at      DateTime @updatedAt
+  id                       String    @id @default(uuid()) @db.Uuid
+  school_id                String    @db.Uuid
+  login_code               String    @unique
+  full_name                String
+  email                    String?   @unique
+  phone                    String?
+  password_hash            String
+  role                     UserRole
+  is_active                Boolean   @default(true)
+  must_change_pin          Boolean   @default(false)
+  token_version            Int       @default(1)
+  is_permanently_dismissed Boolean   @default(false)
+  suspended_from           DateTime? @db.Date
+  suspended_to             DateTime? @db.Date
+  suspension_reason        String?
+  created_at               DateTime  @default(now())
+  updated_at               DateTime  @updatedAt
 
   school                   School            @relation(fields: [school_id], references: [id], onDelete: Cascade)
   homeroom_classes         Class[]           @relation("ClassTeacher")
@@ -78,10 +102,13 @@ model User {
   staff_attendances        StaffAttendance[] @relation("StaffAttendanceUser")
   marked_staff_attendances StaffAttendance[] @relation("StaffAttendanceMarkedBy")
   created_notices          Notice[]          @relation("NoticeAuthor")
+  targeted_notices         Notice[]          @relation("NoticeTargetUser")
   student_profile          Student?          @relation("StudentUser")
   children_links           ParentStudent[]   @relation("ParentLinks")
   pin_resets_target        PinResetAudit[]   @relation("PinResetTarget")
   pin_resets_actor         PinResetAudit[]   @relation("PinResetActor")
+  praises_received         Praise[]          @relation("PraiseRecipientUser")
+  praises_given            Praise[]          @relation("PraiseGivenBy")
 
   @@index([school_id, role])
   @@map("users")
@@ -109,26 +136,32 @@ model Class {
 }
 
 model Student {
-  id           String   @id @default(uuid()) @db.Uuid
-  school_id    String   @db.Uuid
-  class_id     String   @db.Uuid
-  user_id      String?  @unique @db.Uuid
-  admission_no String
-  roll_no      Int
-  full_name    String
-  parent_name  String
-  parent_phone String
-  share_token  String?  @unique
-  is_active    Boolean  @default(true)
-  created_at   DateTime @default(now())
-  updated_at   DateTime @updatedAt
+  id                        String    @id @default(uuid()) @db.Uuid
+  school_id                 String    @db.Uuid
+  class_id                  String    @db.Uuid
+  user_id                   String?   @unique @db.Uuid
+  admission_no              String
+  roll_no                   Int
+  full_name                 String
+  parent_name               String
+  parent_phone              String
+  share_token               String?   @unique
+  is_active                 Boolean   @default(true)
+  is_permanently_rusticated Boolean   @default(false)
+  rusticated_from           DateTime? @db.Date
+  rusticated_to             DateTime? @db.Date
+  rustication_reason        String?
+  created_at                DateTime  @default(now())
+  updated_at                DateTime  @updatedAt
 
-  school       School          @relation(fields: [school_id], references: [id], onDelete: Cascade)
-  class        Class           @relation(fields: [class_id], references: [id], onDelete: Cascade)
-  user         User?           @relation("StudentUser", fields: [user_id], references: [id], onDelete: SetNull)
-  parent_links ParentStudent[]
-  attendance   Attendance[]
-  marks        Mark[]
+  school           School          @relation(fields: [school_id], references: [id], onDelete: Cascade)
+  class            Class           @relation(fields: [class_id], references: [id], onDelete: Cascade)
+  user             User?           @relation("StudentUser", fields: [user_id], references: [id], onDelete: SetNull)
+  parent_links     ParentStudent[]
+  attendance       Attendance[]
+  marks            Mark[]
+  targeted_notices Notice[]        @relation("NoticeTargetStudent")
+  praises_received Praise[]        @relation("PraiseRecipientStudent")
 
   @@unique([school_id, admission_no])
   @@index([school_id, class_id])
@@ -217,20 +250,27 @@ model Mark {
 }
 
 model Notice {
-  id              String         @id @default(uuid()) @db.Uuid
-  school_id       String         @db.Uuid
-  title           String
-  body            String         @db.Text
-  category        NoticeCategory @default(ROUTINE)
-  target_class_id String?        @db.Uuid
-  created_by      String?        @db.Uuid
-  published_at    DateTime       @default(now())
+  id                String         @id @default(uuid()) @db.Uuid
+  school_id         String         @db.Uuid
+  title             String
+  body              String         @db.Text
+  category          NoticeCategory @default(ROUTINE)
+  priority          NoticePriority @default(INFO)
+  audience          NoticeAudience @default(ALL_SCHOOL)
+  target_class_id   String?        @db.Uuid
+  target_student_id String?        @db.Uuid
+  target_user_id    String?        @db.Uuid
+  created_by        String?        @db.Uuid
+  published_at      DateTime       @default(now())
 
-  school       School @relation(fields: [school_id], references: [id], onDelete: Cascade)
-  target_class Class? @relation(fields: [target_class_id], references: [id], onDelete: SetNull)
-  author       User?  @relation("NoticeAuthor", fields: [created_by], references: [id], onDelete: SetNull)
+  school         School   @relation(fields: [school_id], references: [id], onDelete: Cascade)
+  target_class   Class?   @relation(fields: [target_class_id], references: [id], onDelete: SetNull)
+  target_student Student? @relation("NoticeTargetStudent", fields: [target_student_id], references: [id], onDelete: Cascade)
+  target_user    User?    @relation("NoticeTargetUser", fields: [target_user_id], references: [id], onDelete: Cascade)
+  author         User?    @relation("NoticeAuthor", fields: [created_by], references: [id], onDelete: SetNull)
 
   @@index([school_id, published_at])
+  @@index([school_id, audience, priority])
   @@map("notices")
 }
 
@@ -297,4 +337,25 @@ model StaffAttendance {
   @@index([school_id, date])
   @@index([school_id, user_id, date])
   @@map("staff_attendance")
+}
+
+model Praise {
+  id             String              @id @default(uuid()) @db.Uuid
+  school_id      String              @db.Uuid
+  recipient_type PraiseRecipientType
+  student_id     String?             @db.Uuid
+  user_id        String?             @db.Uuid
+  title          String
+  message        String              @db.Text
+  given_by       String              @db.Uuid
+  created_at     DateTime            @default(now())
+
+  school  School   @relation(fields: [school_id], references: [id], onDelete: Cascade)
+  student Student? @relation("PraiseRecipientStudent", fields: [student_id], references: [id], onDelete: Cascade)
+  user    User?    @relation("PraiseRecipientUser", fields: [user_id], references: [id], onDelete: Cascade)
+  author  User     @relation("PraiseGivenBy", fields: [given_by], references: [id], onDelete: Restrict)
+
+  @@index([school_id, student_id])
+  @@index([school_id, user_id])
+  @@map("praises")
 }

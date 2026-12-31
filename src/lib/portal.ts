@@ -3,6 +3,8 @@ import {
   calculateAttendancePercentage,
   calculateExamResult,
 } from '@/lib/calculations';
+import { getTodayUtcDate } from '@/lib/academicYear';
+import { isStudentRusticatedOnDate } from '@/lib/discipline';
 
 export interface StudentDashboardPayload {
   school: {
@@ -25,6 +27,13 @@ export interface StudentDashboardPayload {
     section: string;
     classId: string;
   };
+  rustication: {
+    isActive: boolean;
+    isPermanent: boolean;
+    from: Date | null;
+    to: Date | null;
+    reason: string | null;
+  } | null;
   attendance: {
     percentage: number;
     totalDays: number;
@@ -43,7 +52,16 @@ export interface StudentDashboardPayload {
     title: string;
     body: string;
     category: string;
+    priority: string;
+    audience: string;
     published_at: Date;
+  }>;
+  praises: Array<{
+    id: string;
+    title: string;
+    message: string;
+    givenByName: string;
+    createdAt: Date;
   }>;
   feeStatus?: {
     enabled: boolean;
@@ -55,7 +73,7 @@ export interface StudentDashboardPayload {
 export async function buildStudentDashboardPayload(
   schoolId: string,
   studentId: string,
-  options: { includeFeeStatus: boolean }
+  options: { includeFeeStatus: boolean; parentUserId?: string }
 ): Promise<StudentDashboardPayload | null> {
   const student = await prisma.student.findFirst({
     where: {
@@ -84,7 +102,9 @@ export async function buildStudentDashboardPayload(
 
   if (!student) return null;
 
-  const [attendanceRows, publishedExams, notices] = await Promise.all([
+  const todayUtc = getTodayUtcDate();
+
+  const [attendanceRows, publishedExams, notices, praises] = await Promise.all([
     prisma.attendance.findMany({
       where: {
         school_id: schoolId,
@@ -102,16 +122,42 @@ export async function buildStudentDashboardPayload(
     prisma.notice.findMany({
       where: {
         school_id: schoolId,
-        OR: [{ target_class_id: null }, { target_class_id: student.class_id }],
+        OR: [
+          { audience: 'ALL_SCHOOL', target_class_id: null },
+          { audience: 'SPECIFIC_CLASS', target_class_id: student.class_id },
+          { audience: 'SPECIFIC_STUDENT', target_student_id: student.id },
+          ...(options.parentUserId
+            ? [
+                {
+                  audience: 'SPECIFIC_PARENT' as const,
+                  target_user_id: options.parentUserId,
+                },
+              ]
+            : []),
+        ],
       },
       select: {
         id: true,
         title: true,
         body: true,
         category: true,
+        priority: true,
+        audience: true,
         published_at: true,
       },
       orderBy: { published_at: 'desc' },
+      take: 10,
+    }),
+    prisma.praise.findMany({
+      where: {
+        school_id: schoolId,
+        recipient_type: 'STUDENT',
+        student_id: student.id,
+      },
+      include: {
+        author: { select: { full_name: true } },
+      },
+      orderBy: { created_at: 'desc' },
       take: 10,
     }),
   ]);
@@ -155,6 +201,7 @@ export async function buildStudentDashboardPayload(
 
   const feeModuleEnabled =
     student.school.enable_fee_alerts || student.school.enable_online_fees;
+  const isRusticatedNow = isStudentRusticatedOnDate(student, todayUtc);
 
   const payload: StudentDashboardPayload = {
     school: {
@@ -181,6 +228,15 @@ export async function buildStudentDashboardPayload(
       section: student.class.section,
       classId: student.class.id,
     },
+    rustication: isRusticatedNow
+      ? {
+          isActive: true,
+          isPermanent: student.is_permanently_rusticated,
+          from: student.rusticated_from,
+          to: student.rusticated_to,
+          reason: student.rustication_reason,
+        }
+      : null,
     attendance: {
       percentage,
       totalDays,
@@ -190,6 +246,13 @@ export async function buildStudentDashboardPayload(
     },
     latestExam,
     notices,
+    praises: praises.map((p) => ({
+      id: p.id,
+      title: p.title,
+      message: p.message,
+      givenByName: p.author.full_name,
+      createdAt: p.created_at,
+    })),
   };
 
   if (options.includeFeeStatus && feeModuleEnabled) {
