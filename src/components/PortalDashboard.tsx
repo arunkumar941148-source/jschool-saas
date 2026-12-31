@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { LogoutConfirmModal } from '@/components/LogoutConfirmModal';
 import {
   GraduationCap,
   CalendarCheck,
@@ -176,13 +177,20 @@ export function PortalDashboard({
   onSelectChild,
 }: PortalDashboardProps) {
   const [showSubjects, setShowSubjects] = useState(true);
+  const [confirmLogoutOpen, setConfirmLogoutOpen] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
   const isParent = variant === 'parent';
 
-  async function handleLogout() {
-    await fetch('/api/auth/logout', { method: 'POST' });
-    // Full reload clears Next.js 16 cached client state between role sessions
-    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-    window.location.assign('/login');
+  async function handleLogoutConfirm() {
+    setLoggingOut(true);
+    try {
+      await fetch('/api/auth/logout', { method: 'POST' });
+      // Full reload clears Next.js 16 cached client state between role sessions
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+      window.location.assign('/login');
+    } finally {
+      setLoggingOut(false);
+    }
   }
 
   return (
@@ -208,7 +216,7 @@ export function PortalDashboard({
 
             <button
               type="button"
-              onClick={handleLogout}
+              onClick={() => setConfirmLogoutOpen(true)}
               data-testid="logout-btn"
               className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-white/15 px-3 py-1.5 text-xs font-bold text-white ring-1 ring-white/25 backdrop-blur-xs transition hover:bg-white/25"
             >
@@ -549,6 +557,13 @@ export function PortalDashboard({
           </div>
         )}
       </div>
+
+      <LogoutConfirmModal
+        open={confirmLogoutOpen}
+        busy={loggingOut}
+        onCancel={() => setConfirmLogoutOpen(false)}
+        onConfirm={() => void handleLogoutConfirm()}
+      />
     </div>
   );
 }

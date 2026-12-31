@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { QuickPraiseModal } from '@/components/QuickPraiseModal';
 import {
   X,
   Phone,
@@ -104,10 +105,8 @@ export function Student360Drawer({
   const canManage =
     userRole === 'SCHOOL_OWNER' || userRole === 'SUPER_ADMIN';
 
-  // Praise form
-  const [praiseTitle, setPraiseTitle] = useState('');
-  const [praiseMessage, setPraiseMessage] = useState('');
-  const [praiseSubmitting, setPraiseSubmitting] = useState(false);
+  // Quick Praise modal
+  const [praiseModalOpen, setPraiseModalOpen] = useState(false);
   const [praiseFeedback, setPraiseFeedback] = useState<string | null>(null);
 
   // Rustication form
@@ -156,33 +155,6 @@ export function Student360Drawer({
       cancelled = true;
     };
   }, [studentId]);
-
-  async function handleGivePraise(e: React.FormEvent) {
-    e.preventDefault();
-    if (!profile || !praiseTitle.trim() || !praiseMessage.trim()) return;
-    setPraiseSubmitting(true);
-    setPraiseFeedback(null);
-    try {
-      const res = await fetch('/api/praises', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          recipientType: 'STUDENT',
-          studentId: profile.student.id,
-          title: praiseTitle.trim(),
-          message: praiseMessage.trim(),
-        }),
-      });
-      if (res.ok) {
-        setPraiseTitle('');
-        setPraiseMessage('');
-        setPraiseFeedback('Praise sent to Student & Parent portals.');
-        await refreshProfile(profile.student.id);
-      }
-    } finally {
-      setPraiseSubmitting(false);
-    }
-  }
 
   async function handleRusticateSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -481,50 +453,34 @@ export function Student360Drawer({
 
               {/* Praise / Appreciation */}
               <section className="rounded-2xl border border-emerald-200/80 bg-emerald-50/40 p-4">
-                <div className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-emerald-700">
-                  <Sparkles className="h-3.5 w-3.5" />
-                  Praise &amp; Appreciation ({profile.praises.length})
+                <div className="mb-2.5 flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-emerald-700">
+                    <Sparkles className="h-3.5 w-3.5" />
+                    Praise &amp; Appreciation ({profile.praises.length})
+                  </span>
+                  {canManage && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPraiseFeedback(null);
+                        setPraiseModalOpen(true);
+                      }}
+                      data-testid="student-open-praise-btn"
+                      className="inline-flex min-h-[32px] items-center gap-1 rounded-xl bg-emerald-600 px-3 text-xs font-bold text-white hover:bg-emerald-700"
+                    >
+                      <Sparkles className="h-3 w-3" />
+                      Give Praise
+                    </button>
+                  )}
                 </div>
 
-                {canManage && (
-                  <form onSubmit={handleGivePraise} className="mb-3 space-y-2">
-                    <input
-                      type="text"
-                      placeholder="Badge title (e.g., Best Attendance)"
-                      value={praiseTitle}
-                      onChange={(e) => setPraiseTitle(e.target.value)}
-                      data-testid="student-praise-title"
-                      className="min-h-[38px] w-full rounded-xl border border-emerald-200 bg-white px-3 text-xs outline-none focus:border-emerald-500"
-                    />
-                    <textarea
-                      rows={2}
-                      placeholder="Message visible to student & parent..."
-                      value={praiseMessage}
-                      onChange={(e) => setPraiseMessage(e.target.value)}
-                      data-testid="student-praise-message"
-                      className="w-full rounded-xl border border-emerald-200 bg-white px-3 py-2 text-xs outline-none focus:border-emerald-500"
-                    />
-                    {praiseFeedback && (
-                      <p
-                        data-testid="student-praise-success"
-                        className="text-xs font-semibold text-emerald-700"
-                      >
-                        {praiseFeedback}
-                      </p>
-                    )}
-                    <button
-                      type="submit"
-                      disabled={
-                        praiseSubmitting ||
-                        !praiseTitle.trim() ||
-                        !praiseMessage.trim()
-                      }
-                      data-testid="student-praise-submit"
-                      className="inline-flex min-h-[36px] items-center justify-center rounded-xl bg-emerald-600 px-3.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
-                    >
-                      {praiseSubmitting ? 'Sending...' : 'Give Praise'}
-                    </button>
-                  </form>
+                {praiseFeedback && (
+                  <p
+                    data-testid="student-praise-success"
+                    className="mb-2 rounded-lg bg-emerald-100 px-2.5 py-1.5 text-xs font-semibold text-emerald-800"
+                  >
+                    {praiseFeedback}
+                  </p>
                 )}
 
                 {profile.praises.length === 0 ? (
@@ -680,6 +636,27 @@ export function Student360Drawer({
           )}
         </div>
       </div>
+
+      {praiseModalOpen && profile && (
+        <QuickPraiseModal
+          open={praiseModalOpen}
+          initialRecipient={{
+            type: 'STUDENT',
+            id: profile.student.id,
+            name: profile.student.fullName,
+            subtitle: `${profile.student.className}-${profile.student.section} · Roll ${String(
+              profile.student.rollNo
+            ).padStart(2, '0')}`,
+          }}
+          onClose={() => setPraiseModalOpen(false)}
+          onSent={(name) => {
+            setPraiseFeedback(
+              `Praise sent to ${name}! They'll see it on their dashboard.`
+            );
+            void refreshProfile(profile.student.id);
+          }}
+        />
+      )}
     </div>
   );
 }

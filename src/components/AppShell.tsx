@@ -1,8 +1,9 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { LogoutConfirmModal } from '@/components/LogoutConfirmModal';
 import {
   LayoutDashboard,
   Users,
@@ -88,12 +89,19 @@ export function AppShell({
   const pathname = usePathname();
   const navItems = getNavItemsForRole(userRole);
   const homeHref = getHomeHref(userRole);
+  const [confirmLogoutOpen, setConfirmLogoutOpen] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
 
-  async function handleLogout() {
-    await fetch('/api/auth/logout', { method: 'POST' });
-    // Full reload clears Next.js 16 cached client state between role sessions
-    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-    window.location.assign('/login');
+  async function handleLogoutConfirm() {
+    setLoggingOut(true);
+    try {
+      await fetch('/api/auth/logout', { method: 'POST' });
+      // Full reload clears Next.js 16 cached client state between role sessions
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+      window.location.assign('/login');
+    } finally {
+      setLoggingOut(false);
+    }
   }
 
   return (
@@ -151,7 +159,7 @@ export function AppShell({
           </nav>
 
           <button
-            onClick={handleLogout}
+            onClick={() => setConfirmLogoutOpen(true)}
             data-testid="logout-btn"
             className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-xs transition hover:bg-slate-50 active:scale-[0.98] sm:min-h-[38px]"
           >
@@ -198,6 +206,13 @@ export function AppShell({
           </div>
         </nav>
       )}
+
+      <LogoutConfirmModal
+        open={confirmLogoutOpen}
+        busy={loggingOut}
+        onCancel={() => setConfirmLogoutOpen(false)}
+        onConfirm={() => void handleLogoutConfirm()}
+      />
     </div>
   );
 }
