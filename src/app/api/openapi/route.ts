@@ -261,8 +261,11 @@ const openApiSpec = {
       get: { tags: ['Marks'], summary: 'Download marksheet PDF or bulk ZIP (RBAC & publish guarded)', security: [{ cookieAuth: [] }], responses: { '200': { description: 'PDF/ZIP' } } },
     },
     '/api/notices': {
-      get: { tags: ['Notices'], summary: 'List class-scoped notices', security: [{ cookieAuth: [] }], responses: { '200': { description: 'OK' } } },
-      post: { tags: ['Notices'], summary: 'Create notice (OWNER all, CLERK ROUTINE only)', security: [{ cookieAuth: [] }], responses: { '201': { description: 'Created' } } },
+      get: { tags: ['Notices'], summary: 'List class- and audience-scoped notices', security: [{ cookieAuth: [] }], responses: { '200': { description: 'OK' } } },
+      post: { tags: ['Notices'], summary: 'Create notice (OWNER all, CLERK INFO/IMPORTANT ALL_SCHOOL/CLASS only)', security: [{ cookieAuth: [] }], responses: { '201': { description: 'Created' } } },
+    },
+    '/api/notices/{id}': {
+      delete: { tags: ['Notices'], summary: 'Delete notice across all dashboards (SCHOOL_OWNER/SUPER_ADMIN only)', security: [{ cookieAuth: [] }], responses: { '200': { description: 'Deleted' }, '403': { description: 'Forbidden' }, '404': { description: 'Not found' } } },
     },
     '/api/classes': {
       get: { tags: ['Classes'], summary: 'List classes and subjects (staff only)', security: [{ cookieAuth: [] }], responses: { '200': { description: 'OK' } } },

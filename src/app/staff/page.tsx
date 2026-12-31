@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { AppShell } from '@/components/AppShell';
+import { QuickPraiseModal } from '@/components/QuickPraiseModal';
 import {
   UserCheck,
   Phone,
@@ -11,6 +12,7 @@ import {
   Sparkles,
   ShieldAlert,
   RotateCcw,
+  Search,
 } from 'lucide-react';
 
 interface StaffSummary {
@@ -71,6 +73,8 @@ interface StaffDetail {
   }>;
 }
 
+type StaffFilterPill = 'ALL' | 'TEACHER' | 'OTHER' | 'DISCIPLINED';
+
 function todayIso(): string {
   return new Date().toISOString().slice(0, 10);
 }
@@ -92,14 +96,14 @@ export default function StaffDirectoryPage() {
   } | null>(null);
   const [staff, setStaff] = useState<StaffSummary[]>([]);
   const [loading, setLoading] = useState(true);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [activeFilter, setActiveFilter] = useState<StaffFilterPill>('ALL');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<StaffDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
 
-  // Praise form
-  const [praiseTitle, setPraiseTitle] = useState('');
-  const [praiseMessage, setPraiseMessage] = useState('');
-  const [praiseSubmitting, setPraiseSubmitting] = useState(false);
+  // Quick Praise Modal state
+  const [praiseModalOpen, setPraiseModalOpen] = useState(false);
   const [praiseFeedback, setPraiseFeedback] = useState<string | null>(null);
 
   // Discipline form
@@ -166,40 +170,11 @@ export default function StaffDirectoryPage() {
     setPraiseFeedback(null);
     setDiscFeedback(null);
     setDiscError(null);
-    setPraiseTitle('');
-    setPraiseMessage('');
     setDiscReason('');
     setDiscMode('SUSPEND');
     setDiscFrom(todayIso());
     setDiscTo(todayIso());
     void loadDetail(id);
-  }
-
-  async function handleGivePraise(e: React.FormEvent) {
-    e.preventDefault();
-    if (!detail || !praiseTitle.trim() || !praiseMessage.trim()) return;
-    setPraiseSubmitting(true);
-    setPraiseFeedback(null);
-    try {
-      const res = await fetch('/api/praises', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          recipientType: 'TEACHER',
-          userId: detail.id,
-          title: praiseTitle.trim(),
-          message: praiseMessage.trim(),
-        }),
-      });
-      if (res.ok) {
-        setPraiseTitle('');
-        setPraiseMessage('');
-        setPraiseFeedback('Praise sent and visible on the teacher dashboard.');
-        await loadDetail(detail.id);
-      }
-    } finally {
-      setPraiseSubmitting(false);
-    }
   }
 
   async function handleDisciplineSubmit(e: React.FormEvent) {
@@ -256,7 +231,36 @@ export default function StaffDirectoryPage() {
     }
   }
 
-  const visibleStaff = staff.filter((s) => s.role !== 'SCHOOL_OWNER');
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const nonOwnerStaff = staff.filter((s) => s.role !== 'SCHOOL_OWNER');
+  const visibleStaff = nonOwnerStaff.filter((s) => {
+    if (activeFilter === 'TEACHER' && s.role !== 'TEACHER') return false;
+    if (activeFilter === 'OTHER' && s.role === 'TEACHER') return false;
+    if (
+      activeFilter === 'DISCIPLINED' &&
+      s.discipline_status !== 'SUSPENDED' &&
+      s.discipline_status !== 'DISMISSED'
+    ) {
+      return false;
+    }
+    if (normalizedQuery) {
+      const classesText = s.assigned_classes.join(' ').toLowerCase();
+      return (
+        s.full_name.toLowerCase().includes(normalizedQuery) ||
+        s.login_code.toLowerCase().includes(normalizedQuery) ||
+        (s.phone ?? '').toLowerCase().includes(normalizedQuery) ||
+        classesText.includes(normalizedQuery)
+      );
+    }
+    return true;
+  });
+
+  const filterPills: Array<{ key: StaffFilterPill; label: string }> = [
+    { key: 'ALL', label: 'All' },
+    { key: 'TEACHER', label: 'Teachers' },
+    { key: 'OTHER', label: 'Other Staff' },
+    { key: 'DISCIPLINED', label: 'Suspended/Dismissed' },
+  ];
 
   return (
     <AppShell
@@ -266,7 +270,7 @@ export default function StaffDirectoryPage() {
       userRole={user?.role}
       userLoginCode={user?.loginCode}
     >
-      <div className="mb-6">
+      <div className="mb-5">
         <p className="text-[11px] font-bold uppercase tracking-wider text-orange-600">
           Principal Governance
         </p>
@@ -276,6 +280,42 @@ export default function StaffDirectoryPage() {
         <p className="text-xs text-slate-500">
           Click any staff member to inspect Today &amp; YTD attendance, send praise, or manage suspension and dismissal.
         </p>
+      </div>
+
+      {/* Instant Search + Filter Pills */}
+      <div className="mb-4 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+        <div className="relative w-full md:max-w-sm">
+          <Search className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-slate-400" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            data-testid="staff-search-input"
+            placeholder="Search name, ID, phone, or class..."
+            className="min-h-[42px] w-full rounded-xl border border-slate-200 bg-white pl-10 pr-4 text-sm text-slate-900 shadow-xs outline-none transition focus:border-orange-500 focus:ring-2 focus:ring-orange-100"
+          />
+        </div>
+
+        <div className="flex flex-wrap gap-1.5" data-testid="staff-filter-pills">
+          {filterPills.map((pill) => {
+            const active = activeFilter === pill.key;
+            return (
+              <button
+                key={pill.key}
+                type="button"
+                onClick={() => setActiveFilter(pill.key)}
+                data-testid={`staff-filter-${pill.key.toLowerCase()}`}
+                className={`min-h-[36px] rounded-full border px-3.5 py-1 text-xs font-bold transition ${
+                  active
+                    ? 'border-orange-500 bg-orange-600 text-white shadow-xs'
+                    : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                {pill.label}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {loading ? (
@@ -379,9 +419,12 @@ export default function StaffDirectoryPage() {
                   <tr>
                     <td
                       colSpan={6}
+                      data-testid="staff-empty-state"
                       className="px-4 py-10 text-center text-sm text-slate-400"
                     >
-                      No staff members found.
+                      {searchQuery.trim()
+                        ? `No staff members found for '${searchQuery.trim()}'.`
+                        : 'No staff members match this filter.'}
                     </td>
                   </tr>
                 )}
@@ -540,54 +583,35 @@ export default function StaffDirectoryPage() {
 
                   {/* Give Praise */}
                   <section className="rounded-2xl border border-emerald-200/80 bg-emerald-50/40 p-4">
-                    <div className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-emerald-700">
-                      <Sparkles className="h-3.5 w-3.5" />
-                      Give Praise / Appreciation
-                    </div>
-                    <form onSubmit={handleGivePraise} className="space-y-2">
-                      <input
-                        type="text"
-                        placeholder="Badge title (e.g., Outstanding Teaching)"
-                        value={praiseTitle}
-                        onChange={(e) => setPraiseTitle(e.target.value)}
-                        data-testid="staff-praise-title"
-                        className="min-h-[40px] w-full rounded-xl border border-emerald-200 bg-white px-3 text-xs outline-none focus:border-emerald-500"
-                      />
-                      <textarea
-                        rows={2}
-                        placeholder="Write appreciation message..."
-                        value={praiseMessage}
-                        onChange={(e) => setPraiseMessage(e.target.value)}
-                        data-testid="staff-praise-message"
-                        className="w-full rounded-xl border border-emerald-200 bg-white px-3 py-2 text-xs outline-none focus:border-emerald-500"
-                      />
-                      {praiseFeedback && (
-                        <p
-                          data-testid="staff-praise-success"
-                          className="text-xs font-semibold text-emerald-700"
-                        >
-                          {praiseFeedback}
-                        </p>
-                      )}
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <span className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-emerald-700">
+                        <Sparkles className="h-3.5 w-3.5" />
+                        Praise &amp; Appreciation ({detail.praises.length})
+                      </span>
                       <button
-                        type="submit"
-                        disabled={
-                          praiseSubmitting ||
-                          !praiseTitle.trim() ||
-                          !praiseMessage.trim()
-                        }
-                        data-testid="staff-praise-submit"
-                        className="inline-flex min-h-[38px] items-center justify-center rounded-xl bg-emerald-600 px-4 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+                        type="button"
+                        onClick={() => {
+                          setPraiseFeedback(null);
+                          setPraiseModalOpen(true);
+                        }}
+                        data-testid="staff-open-praise-btn"
+                        className="inline-flex min-h-[34px] items-center gap-1 rounded-xl bg-emerald-600 px-3 text-xs font-bold text-white hover:bg-emerald-700"
                       >
-                        {praiseSubmitting ? 'Sending...' : 'Send Praise'}
+                        <Sparkles className="h-3.5 w-3.5" />
+                        Give Praise
                       </button>
-                    </form>
+                    </div>
+                    {praiseFeedback && (
+                      <p
+                        data-testid="staff-praise-success"
+                        className="mb-2 rounded-lg bg-emerald-100 px-2.5 py-1.5 text-xs font-semibold text-emerald-800"
+                      >
+                        {praiseFeedback}
+                      </p>
+                    )}
 
-                    {detail.praises.length > 0 && (
-                      <div className="mt-3 space-y-2 border-t border-emerald-200/70 pt-3">
-                        <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-800/70">
-                          Praise History ({detail.praises.length})
-                        </p>
+                    {detail.praises.length > 0 ? (
+                      <div className="mt-2 space-y-2">
                         {detail.praises.map((p) => (
                           <div
                             key={p.id}
@@ -598,6 +622,10 @@ export default function StaffDirectoryPage() {
                           </div>
                         ))}
                       </div>
+                    ) : (
+                      <p className="text-xs text-slate-500">
+                        No praises recorded yet.
+                      </p>
                     )}
                   </section>
 
@@ -721,6 +749,31 @@ export default function StaffDirectoryPage() {
             </div>
           </div>
         </div>
+      )}
+      {praiseModalOpen && detail && (
+        <QuickPraiseModal
+          open={praiseModalOpen}
+          initialRecipient={{
+            type: 'TEACHER',
+            id: detail.id,
+            name: detail.fullName,
+            subtitle: [
+              detail.assignedClasses.length > 0
+                ? detail.assignedClasses.join(', ')
+                : null,
+              detail.loginCode,
+            ]
+              .filter(Boolean)
+              .join(' · '),
+          }}
+          onClose={() => setPraiseModalOpen(false)}
+          onSent={(name) => {
+            setPraiseFeedback(
+              `Praise sent to ${name}! They'll see it on their dashboard.`
+            );
+            void loadDetail(detail.id);
+          }}
+        />
       )}
     </AppShell>
   );

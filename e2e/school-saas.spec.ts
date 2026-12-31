@@ -30,6 +30,7 @@ test.describe('JSchool SaaS v2.2 E2E Suite', () => {
       await expect(page).toHaveURL(acc.url);
       await page.waitForLoadState('networkidle');
       await page.locator('[data-testid="logout-btn"]:visible').first().click();
+      await page.getByTestId('confirm-logout-btn').click();
       await expect(page).toHaveURL(/\/login/);
     }
   });
@@ -439,6 +440,7 @@ test.describe('JSchool SaaS v2.2 E2E Suite', () => {
     ).toBeVisible();
 
     await page.getByTestId('logout-btn').click();
+    await page.getByTestId('confirm-logout-btn').click();
     await expect(page).toHaveURL(/\/login/);
     await page.waitForLoadState('networkidle');
     await page.getByTestId('login-code-input').fill('GSAO01');
@@ -451,6 +453,7 @@ test.describe('JSchool SaaS v2.2 E2E Suite', () => {
 
     // Restore GSAT01 back to PRESENT for clean repeatable runs
     await page.getByTestId('logout-btn').click();
+    await page.getByTestId('confirm-logout-btn').click();
     await expect(page).toHaveURL(/\/login/);
     await page.waitForLoadState('networkidle');
     await page.getByTestId('login-code-input').fill('GSAC01');
@@ -621,6 +624,7 @@ test.describe('JSchool SaaS v2.2 E2E Suite', () => {
     ).toBe(200);
 
     await page.getByTestId('logout-btn').click();
+    await page.getByTestId('confirm-logout-btn').click();
     await expect(page).toHaveURL(/\/login/);
     await page.waitForLoadState('networkidle');
     await page.getByTestId('login-code-input').fill('GSAP01');
@@ -755,6 +759,7 @@ test.describe('JSchool SaaS v2.2 E2E Suite', () => {
 
     // Student sees seeded praise on /student
     await page.getByTestId('logout-btn').click();
+    await page.getByTestId('confirm-logout-btn').click();
     await expect(page).toHaveURL(/\/login/);
     await page.waitForLoadState('networkidle');
     await page.getByTestId('login-code-input').fill('GSAS01');
@@ -768,6 +773,7 @@ test.describe('JSchool SaaS v2.2 E2E Suite', () => {
 
     // Parent sees student's seeded praise on /parent
     await page.getByTestId('logout-btn').click();
+    await page.getByTestId('confirm-logout-btn').click();
     await expect(page).toHaveURL(/\/login/);
     await page.waitForLoadState('networkidle');
     await page.getByTestId('login-code-input').fill('GSAP01');
@@ -960,5 +966,154 @@ test.describe('JSchool SaaS v2.2 E2E Suite', () => {
 
     await ownerACtx.dispose();
     await ownerBCtx.dispose();
+  });
+
+  test('19. DELETE /api/notices/[id]: confirmation dialog on /notices & /dashboard, RBAC 403, tenant 404', async ({
+    page,
+    playwright,
+  }) => {
+    const ownerCtx = await playwright.request.newContext({ baseURL: 'http://localhost:3000' });
+    const clerkCtx = await playwright.request.newContext({ baseURL: 'http://localhost:3000' });
+    const teacherCtx = await playwright.request.newContext({ baseURL: 'http://localhost:3000' });
+    const ownerBCtx = await playwright.request.newContext({ baseURL: 'http://localhost:3000' });
+
+    await ownerCtx.post('/api/auth/login', { data: { loginCode: 'GSAO01', password: 'Demo@1234' } });
+    await clerkCtx.post('/api/auth/login', { data: { loginCode: 'GSAC01', password: 'Demo@1234' } });
+    await teacherCtx.post('/api/auth/login', { data: { loginCode: 'GSAT01', password: 'Demo@1234' } });
+    await ownerBCtx.post('/api/auth/login', { data: { loginCode: 'SPR02O01', password: 'Demo@1234' } });
+
+    const uniqueTitle = `E2E Delete Notice ${Date.now()}`;
+    const createRes = await ownerCtx.post('/api/notices', {
+      data: { title: uniqueTitle, body: 'Temporary notice for deletion test', priority: 'INFO', audience: 'ALL_SCHOOL' },
+    });
+    expect(createRes.status()).toBe(201);
+    const { notice } = await createRes.json();
+
+    // RBAC 403 for clerk/teacher and 404 for cross-tenant owner
+    expect((await clerkCtx.delete(`/api/notices/${notice.id}`)).status()).toBe(403);
+    expect((await teacherCtx.delete(`/api/notices/${notice.id}`)).status()).toBe(403);
+    expect((await ownerBCtx.delete(`/api/notices/${notice.id}`)).status()).toBe(404);
+
+    // Owner deletes via UI confirmation dialog on /dashboard
+    await page.goto('/login');
+    await page.getByTestId('login-code-input').fill('GSAO01');
+    await page.getByTestId('login-password-input').fill('Demo@1234');
+    await page.getByTestId('login-submit').click();
+    await expect(page).toHaveURL(/\/dashboard/);
+
+    const dashCard = page.getByTestId(`dashboard-notice-${notice.id}`);
+    await expect(dashCard).toBeVisible();
+    await dashCard.getByTestId('delete-notice-btn').click();
+    await expect(page.getByTestId('delete-notice-modal')).toBeVisible();
+    await page.getByTestId('confirm-delete-notice-btn').click();
+    await expect(dashCard).toHaveCount(0);
+
+    // Confirm removed from /notices as well
+    await page.goto('/notices');
+    await expect(page.getByTestId(`notice-card-${notice.id}`)).toHaveCount(0);
+
+    await ownerCtx.dispose();
+    await clerkCtx.dispose();
+    await teacherCtx.dispose();
+    await ownerBCtx.dispose();
+  });
+
+  test('20. /staff instant search, filter pills, and empty state', async ({ page }) => {
+    await page.goto('/login');
+    await page.getByTestId('login-code-input').fill('GSAO01');
+    await page.getByTestId('login-password-input').fill('Demo@1234');
+    await page.getByTestId('login-submit').click();
+    await expect(page).toHaveURL(/\/dashboard/);
+
+    await page.goto('/staff');
+    await expect(page.getByTestId('staff-search-input')).toBeVisible();
+
+    // Search by login code
+    await page.getByTestId('staff-search-input').fill('GSAT01');
+    await expect(page.getByTestId('staff-row-GSAT01')).toBeVisible();
+    await expect(page.getByTestId('staff-row-GSAC01')).toHaveCount(0);
+
+    // Clear search and test filter pills
+    await page.getByTestId('staff-search-input').fill('');
+    await page.getByTestId('staff-filter-other').click();
+    await expect(page.getByTestId('staff-row-GSAC01')).toBeVisible();
+    await expect(page.getByTestId('staff-row-GSAT01')).toHaveCount(0);
+
+    await page.getByTestId('staff-filter-teacher').click();
+    await expect(page.getByTestId('staff-row-GSAT01')).toBeVisible();
+    await expect(page.getByTestId('staff-row-GSAC01')).toHaveCount(0);
+
+    await page.getByTestId('staff-filter-all').click();
+    await page.getByTestId('staff-search-input').fill('NoSuchPersonXYZ');
+    await expect(page.getByTestId('staff-empty-state')).toContainText(
+      "No staff members found for 'NoSuchPersonXYZ'."
+    );
+  });
+
+  test('21. Sign Out confirmation modal cancels safely on Stay Signed In & Escape', async ({ page }) => {
+    await page.goto('/login');
+    await page.getByTestId('login-code-input').fill('GSAO01');
+    await page.getByTestId('login-password-input').fill('Demo@1234');
+    await page.getByTestId('login-submit').click();
+    await expect(page).toHaveURL(/\/dashboard/);
+
+    // Click Sign Out -> Stay Signed In
+    await page.getByTestId('logout-btn').click();
+    await expect(page.getByTestId('logout-confirm-modal')).toBeVisible();
+    await expect(page.getByTestId('logout-confirm-modal')).toContainText('Sign out of JSchool?');
+    await page.getByTestId('cancel-logout-btn').click();
+    await expect(page.getByTestId('logout-confirm-modal')).toHaveCount(0);
+    await expect(page).toHaveURL(/\/dashboard/);
+
+    // Click Sign Out -> Escape key dismisses safely
+    await page.getByTestId('logout-btn').click();
+    await expect(page.getByTestId('logout-confirm-modal')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('logout-confirm-modal')).toHaveCount(0);
+    await expect(page).toHaveURL(/\/dashboard/);
+
+    // Click Sign Out -> Confirm logs out
+    await page.getByTestId('logout-btn').click();
+    await page.getByTestId('confirm-logout-btn').click();
+    await expect(page).toHaveURL(/\/login/);
+  });
+
+  test('22. In-place Quick Praise Modal on /dashboard stays on page, shows toast, and reuses pre-filled on /staff', async ({
+    page,
+  }) => {
+    await page.goto('/login');
+    await page.getByTestId('login-code-input').fill('GSAO01');
+    await page.getByTestId('login-password-input').fill('Demo@1234');
+    await page.getByTestId('login-submit').click();
+    await expect(page).toHaveURL(/\/dashboard/);
+
+    // Open Quick Praise Modal in-place on /dashboard (no redirect)
+    await page.getByTestId('quick-action-praise').click();
+    await expect(page.getByTestId('quick-praise-modal')).toBeVisible();
+    await expect(page).toHaveURL(/\/dashboard/);
+
+    // Toggle to Student, search Aarav, select chip, send with empty optional note
+    await page.getByTestId('praise-type-student').click();
+    await page.getByTestId('praise-recipient-search').fill('Aarav');
+    await expect(page.getByTestId('praise-recipient-options')).toContainText('Aarav');
+    await page.getByTestId('praise-recipient-options').locator('button').first().click();
+    await expect(page.getByTestId('praise-selected-recipient')).toBeVisible();
+    await page.getByTestId('praise-chip-academic-excellence').click();
+    await page.getByTestId('praise-send-btn').click();
+
+    await expect(page.getByTestId('quick-praise-modal')).toHaveCount(0);
+    await expect(page).toHaveURL(/\/dashboard/);
+    await expect(page.getByTestId('praise-toast')).toContainText("Praise sent to Aarav");
+
+    // Verify contextual pre-filled modal inside /staff drawer
+    await page.goto('/staff');
+    await page.getByTestId('staff-row-GSAT01').click();
+    await expect(page.getByTestId('staff-detail-drawer')).toBeVisible();
+    await page.getByTestId('staff-open-praise-btn').click();
+    await expect(page.getByTestId('quick-praise-modal')).toBeVisible();
+    await expect(page.getByTestId('praise-selected-recipient')).toContainText('Priya Deshmukh');
+    await page.getByTestId('praise-chip-punctuality').click();
+    await page.getByTestId('praise-send-btn').click();
+    await expect(page.getByTestId('staff-praise-success')).toContainText('Praise sent to Priya Deshmukh');
   });
 });

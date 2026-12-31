@@ -3,7 +3,8 @@
 import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { AppShell } from '@/components/AppShell';
-import { Megaphone, Plus, Bell } from 'lucide-react';
+import { DeleteNoticeModal } from '@/components/DeleteNoticeModal';
+import { Megaphone, Plus, Bell, Trash2 } from 'lucide-react';
 
 type Priority = 'INFO' | 'IMPORTANT' | 'URGENT';
 type Audience =
@@ -81,6 +82,11 @@ export default function NoticesPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{ id: string; title: string } | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const canDeleteNotice =
+    user?.role === 'SCHOOL_OWNER' || user?.role === 'SUPER_ADMIN';
 
   async function loadAll() {
     const [meRes, noticesRes, clsRes, stRes] = await Promise.all([
@@ -173,6 +179,27 @@ export default function NoticesPage() {
       await loadAll();
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function handleDeleteConfirm() {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/notices/${deleteTarget.id}`, {
+        method: 'DELETE',
+      });
+      if (!res.ok) {
+        const data = await res.json();
+        setError(data.error || 'Failed to delete notice');
+        return;
+      }
+      setDeleteTarget(null);
+      setSuccess('Notice deleted from all dashboards.');
+      await loadAll();
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -402,6 +429,19 @@ export default function NoticesPage() {
                     <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">
                       {n.audience.replace(/_/g, ' ')}
                     </span>
+                    {canDeleteNotice && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDeleteTarget({ id: n.id, title: n.title })
+                        }
+                        data-testid="delete-notice-btn"
+                        aria-label={`Delete notice ${n.title}`}
+                        className="ml-1 flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 transition hover:bg-red-50 hover:text-red-600"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
                   </div>
                 </div>
                 <p className="mt-1.5 text-xs leading-relaxed text-slate-700">
@@ -431,6 +471,14 @@ export default function NoticesPage() {
           )}
         </section>
       </div>
+
+      <DeleteNoticeModal
+        open={Boolean(deleteTarget)}
+        noticeTitle={deleteTarget?.title}
+        busy={deleting}
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={() => void handleDeleteConfirm()}
+      />
     </AppShell>
   );
 }

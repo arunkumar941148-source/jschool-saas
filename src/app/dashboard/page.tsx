@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { AppShell } from '@/components/AppShell';
 import { Student360Drawer } from '@/components/Student360Drawer';
+import { QuickPraiseModal } from '@/components/QuickPraiseModal';
+import { DeleteNoticeModal } from '@/components/DeleteNoticeModal';
 import {
   Search,
   Users,
@@ -16,6 +18,7 @@ import {
   ClipboardCheck,
   Bell,
   Clock,
+  Trash2,
 } from 'lucide-react';
 
 interface TodaySummary {
@@ -103,6 +106,10 @@ export default function DashboardPage() {
   const [searchResults, setSearchResults] = useState<StudentSearchHit[]>([]);
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
   const [publishingId, setPublishingId] = useState<string | null>(null);
+  const [praiseModalOpen, setPraiseModalOpen] = useState(false);
+  const [praiseToast, setPraiseToast] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{ id: string; title: string } | null>(null);
+  const [deletingNotice, setDeletingNotice] = useState(false);
 
   async function loadDashboard() {
     try {
@@ -156,6 +163,22 @@ export default function DashboardPage() {
       }
     } finally {
       setPublishingId(null);
+    }
+  }
+
+  async function handleDeleteNoticeConfirm() {
+    if (!deleteTarget) return;
+    setDeletingNotice(true);
+    try {
+      const res = await fetch(`/api/notices/${deleteTarget.id}`, {
+        method: 'DELETE',
+      });
+      if (res.ok) {
+        setDeleteTarget(null);
+        await loadDashboard();
+      }
+    } finally {
+      setDeletingNotice(false);
     }
   }
 
@@ -378,23 +401,24 @@ export default function DashboardPage() {
             </div>
           </Link>
 
-          <Link
-            href="/staff"
+          <button
+            type="button"
+            onClick={() => setPraiseModalOpen(true)}
             data-testid="quick-action-praise"
-            className="flex items-center gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs transition hover:border-emerald-300 hover:bg-emerald-50/40"
+            className="flex items-center gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 text-left shadow-xs transition hover:border-emerald-300 hover:bg-emerald-50/40"
           >
             <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700">
               <Sparkles className="h-5 w-5" />
             </span>
             <div>
               <p className="text-sm font-bold text-slate-900">
-                Give Praise / Discipline
+                Give Praise
               </p>
               <p className="text-xs text-slate-500">
-                Recognize or manage teachers &amp; staff
+                Recognize a teacher or student in place
               </p>
             </div>
-          </Link>
+          </button>
 
           <Link
             href="/students"
@@ -549,6 +573,7 @@ export default function DashboardPage() {
               {data.notices.map((n) => (
                 <div
                   key={n.id}
+                  data-testid={`dashboard-notice-${n.id}`}
                   className="rounded-xl border border-slate-100 bg-slate-50/80 p-3.5"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -564,6 +589,17 @@ export default function DashboardPage() {
                       <span className="rounded bg-slate-200/70 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">
                         {n.audience.replace(/_/g, ' ')}
                       </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDeleteTarget({ id: n.id, title: n.title })
+                        }
+                        data-testid="delete-notice-btn"
+                        aria-label={`Delete notice ${n.title}`}
+                        className="ml-1 flex h-6 w-6 items-center justify-center rounded-md text-slate-400 transition hover:bg-red-50 hover:text-red-600"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
                     </div>
                   </div>
                   <p className="mt-1 text-xs text-slate-600">{n.body}</p>
@@ -574,12 +610,52 @@ export default function DashboardPage() {
         </section>
       </div>
 
+      {/* Confirmation Toast */}
+      {praiseToast && (
+        <div
+          data-testid="praise-toast"
+          className="fixed bottom-20 left-1/2 z-[60] flex -translate-x-1/2 items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-600 px-4 py-3 text-xs font-bold text-white shadow-xl md:bottom-6"
+        >
+          <Sparkles className="h-4 w-4 shrink-0" />
+          <span>{praiseToast}</span>
+          <button
+            type="button"
+            onClick={() => setPraiseToast(null)}
+            className="ml-2 text-emerald-100 hover:text-white"
+            aria-label="Dismiss notification"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
       <Student360Drawer
         key={selectedStudentId ?? 'closed'}
         studentId={selectedStudentId}
         userRole={userInfo?.role}
         onClose={() => setSelectedStudentId(null)}
         onSelectStudent={(id) => setSelectedStudentId(id)}
+      />
+
+      {praiseModalOpen && (
+        <QuickPraiseModal
+          open={praiseModalOpen}
+          onClose={() => setPraiseModalOpen(false)}
+          onSent={(name) => {
+            setPraiseToast(
+              `Praise sent to ${name}! They'll see it on their dashboard.`
+            );
+            setTimeout(() => setPraiseToast(null), 5000);
+          }}
+        />
+      )}
+
+      <DeleteNoticeModal
+        open={Boolean(deleteTarget)}
+        noticeTitle={deleteTarget?.title}
+        busy={deletingNotice}
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={() => void handleDeleteNoticeConfirm()}
       />
     </AppShell>
   );
