@@ -1,0 +1,28 @@
+import { NextResponse } from 'next/server';
+import { requireAuth } from '@/lib/auth';
+import { prisma } from '@/lib/prisma';
+
+export async function GET() {
+  const { user, errorResponse } = await requireAuth();
+  if (errorResponse) return errorResponse;
+
+  const school = await prisma.school.findUnique({
+    where: { id: user.schoolId },
+    select: {
+      id: true,
+      name: true,
+      code: true,
+      address: true,
+      academic_year: true,
+      enable_fee_alerts: true,
+      enable_online_fees: true,
+      enable_ticketing: true,
+    },
+  });
+
+  if (!school) {
+    return NextResponse.json({ error: 'School not found' }, { status: 404 });
+  }
+
+  return NextResponse.json({ user, school });
+}
