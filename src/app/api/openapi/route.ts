@@ -4,7 +4,7 @@ const openApiSpec = {
   openapi: '3.0.3',
   info: {
     title: 'JSchool SaaS API',
-    version: '2.2.0',
+    version: '2.3.0',
     description:
       'Multi-tenant School Management SaaS API (v2.2) with unified login_code authentication, role-driven dashboards (SUPER_ADMIN, SCHOOL_OWNER, ADMIN_CLERK, TEACHER, PARENT, STUDENT), atomic CSV import with sibling deduplication, PIN reset audits, attendance, exams & marks, PDF/ZIP export, and notices.',
   },
