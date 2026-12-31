@@ -1,0 +1,204 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  SUPER_ADMIN
+  SCHOOL_OWNER
+  ADMIN_CLERK
+  TEACHER
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  LEAVE
+}
+
+model School {
+  id                  String   @id @default(uuid()) @db.Uuid
+  name                String
+  code                String   @unique
+  logo_url            String?
+  address             String
+  academic_year       String   @default("2026-27")
+  enable_fee_alerts   Boolean  @default(false)
+  enable_online_fees  Boolean  @default(false)
+  enable_ticketing    Boolean  @default(false)
+  created_at          DateTime @default(now())
+  updated_at          DateTime @updatedAt
+
+  users      User[]
+  classes    Class[]
+  students   Student[]
+  subjects   Subject[]
+  attendance Attendance[]
+  exams      Exam[]
+  marks      Mark[]
+  notices    Notice[]
+
+  @@map("schools")
+}
+
+model User {
+  id            String   @id @default(uuid()) @db.Uuid
+  school_id     String   @db.Uuid
+  full_name     String
+  email         String   @unique
+  phone         String
+  password_hash String
+  role          UserRole
+  is_active     Boolean  @default(true)
+  created_at    DateTime @default(now())
+  updated_at    DateTime @updatedAt
+
+  school             School       @relation(fields: [school_id], references: [id], onDelete: Cascade)
+  homeroom_classes   Class[]      @relation("ClassTeacher")
+  marked_attendances Attendance[] @relation("MarkedBy")
+
+  @@index([school_id])
+  @@map("users")
+}
+
+model Class {
+  id               String   @id @default(uuid()) @db.Uuid
+  school_id        String   @db.Uuid
+  name             String
+  section          String
+  class_teacher_id String?  @db.Uuid
+  created_at       DateTime @default(now())
+  updated_at       DateTime @updatedAt
+
+  school        School       @relation(fields: [school_id], references: [id], onDelete: Cascade)
+  class_teacher User?        @relation("ClassTeacher", fields: [class_teacher_id], references: [id], onDelete: SetNull)
+  students      Student[]
+  subjects      Subject[]
+  attendance    Attendance[]
+  notices       Notice[]
+
+  @@unique([school_id, name, section])
+  @@index([school_id])
+  @@map("classes")
+}
+
+model Student {
+  id           String   @id @default(uuid()) @db.Uuid
+  school_id    String   @db.Uuid
+  class_id     String   @db.Uuid
+  admission_no String
+  roll_no      Int
+  full_name    String
+  parent_name  String
+  parent_phone String
+  share_token  String   @unique
+  is_active    Boolean  @default(true)
+  created_at   DateTime @default(now())
+  updated_at   DateTime @updatedAt
+
+  school     School       @relation(fields: [school_id], references: [id], onDelete: Cascade)
+  class      Class        @relation(fields: [class_id], references: [id], onDelete: Cascade)
+  attendance Attendance[]
+  marks      Mark[]
+
+  @@unique([school_id, admission_no])
+  @@index([school_id, class_id])
+  @@index([share_token])
+  @@map("students")
+}
+
+model Subject {
+  id        String @id @default(uuid()) @db.Uuid
+  school_id String @db.Uuid
+  class_id  String @db.Uuid
+  name      String
+  max_marks Int    @default(100)
+
+  school School @relation(fields: [school_id], references: [id], onDelete: Cascade)
+  class  Class  @relation(fields: [class_id], references: [id], onDelete: Cascade)
+  marks  Mark[]
+
+  @@unique([school_id, class_id, name])
+  @@index([school_id, class_id])
+  @@map("subjects")
+}
+
+model Attendance {
+  id         String           @id @default(uuid()) @db.Uuid
+  school_id  String           @db.Uuid
+  class_id   String           @db.Uuid
+  student_id String           @db.Uuid
+  date       DateTime         @db.Date
+  status     AttendanceStatus
+  marked_by  String           @db.Uuid
+  created_at DateTime         @default(now())
+  updated_at DateTime         @updatedAt
+
+  school  School  @relation(fields: [school_id], references: [id], onDelete: Cascade)
+  class   Class   @relation(fields: [class_id], references: [id], onDelete: Cascade)
+  student Student @relation(fields: [student_id], references: [id], onDelete: Cascade)
+  marker  User    @relation("MarkedBy", fields: [marked_by], references: [id], onDelete: Restrict)
+
+  @@unique([school_id, student_id, date])
+  @@index([school_id, student_id, date])
+  @@index([school_id, class_id, date])
+  @@map("attendance")
+}
+
+model Exam {
+  id            String   @id @default(uuid()) @db.Uuid
+  school_id     String   @db.Uuid
+  name          String
+  academic_year String
+  is_published  Boolean  @default(false)
+  created_at    DateTime @default(now())
+  updated_at    DateTime @updatedAt
+
+  school School @relation(fields: [school_id], references: [id], onDelete: Cascade)
+  marks  Mark[]
+
+  @@unique([school_id, name, academic_year])
+  @@index([school_id])
+  @@map("exams")
+}
+
+model Mark {
+  id             String   @id @default(uuid()) @db.Uuid
+  school_id      String   @db.Uuid
+  exam_id        String   @db.Uuid
+  student_id     String   @db.Uuid
+  subject_id     String   @db.Uuid
+  marks_obtained Decimal  @db.Decimal(6, 2)
+  max_marks      Decimal  @db.Decimal(6, 2)
+  remarks        String?
+  created_at     DateTime @default(now())
+  updated_at     DateTime @updatedAt
+
+  school  School  @relation(fields: [school_id], references: [id], onDelete: Cascade)
+  exam    Exam    @relation(fields: [exam_id], references: [id], onDelete: Cascade)
+  student Student @relation(fields: [student_id], references: [id], onDelete: Cascade)
+  subject Subject @relation(fields: [subject_id], references: [id], onDelete: Cascade)
+
+  @@unique([exam_id, student_id, subject_id])
+  @@index([school_id, exam_id, student_id])
+  @@map("marks")
+}
+
+model Notice {
+  id              String   @id @default(uuid()) @db.Uuid
+  school_id       String   @db.Uuid
+  title           String
+  body            String   @db.Text
+  target_class_id String?  @db.Uuid
+  published_at    DateTime @default(now())
+
+  school       School @relation(fields: [school_id], references: [id], onDelete: Cascade)
+  target_class Class? @relation(fields: [target_class_id], references: [id], onDelete: SetNull)
+
+  @@index([school_id, published_at])
+  @@map("notices")
+}
