@@ -7,6 +7,13 @@ export async function GET(
   req: NextRequest,
   context: { params: Promise<{ shareToken: string }> }
 ) {
+  if (process.env.ENABLE_LEGACY_SHARE_LINKS !== 'true') {
+    return NextResponse.json(
+      { error: 'Legacy share links are disabled. Please sign in at /login.' },
+      { status: 404 }
+    );
+  }
+
   const { shareToken } = await context.params;
   const { searchParams } = new URL(req.url);
   const examId = searchParams.get('examId');

@@ -4,16 +4,11 @@ const openApiSpec = {
   openapi: '3.0.3',
   info: {
     title: 'JSchool SaaS API',
-    version: '1.0.0',
+    version: '2.2.0',
     description:
-      'Multi-tenant School Management SaaS Phase 1 API specification covering authentication, student CSV/Excel import, attendance, exams & marks, PDF/ZIP marksheet generation, notices, and parent web-link portal.',
+      'Multi-tenant School Management SaaS API (v2.2) with unified login_code authentication, role-driven dashboards (SUPER_ADMIN, SCHOOL_OWNER, ADMIN_CLERK, TEACHER, PARENT, STUDENT), atomic CSV import with sibling deduplication, PIN reset audits, attendance, exams & marks, PDF/ZIP export, and notices.',
   },
-  servers: [
-    {
-      url: '/',
-      description: 'Current server',
-    },
-  ],
+  servers: [{ url: '/', description: 'Current server' }],
   components: {
     securitySchemes: {
       cookieAuth: {
@@ -26,96 +21,27 @@ const openApiSpec = {
     schemas: {
       ErrorResponse: {
         type: 'object',
-        properties: {
-          error: { type: 'string' },
-        },
+        properties: { error: { type: 'string' } },
         required: ['error'],
-      },
-      HealthResponse: {
-        type: 'object',
-        properties: {
-          status: { type: 'string', enum: ['ok', 'degraded'] },
-          db: { type: 'string', enum: ['up', 'down'] },
-          redis: { type: 'string', enum: ['up', 'down'] },
-          timestamp: { type: 'string', format: 'date-time' },
-        },
-        required: ['status', 'db', 'redis', 'timestamp'],
       },
       LoginRequest: {
         type: 'object',
         properties: {
-          email: { type: 'string', format: 'email' },
+          loginCode: { type: 'string', example: 'GSAT01' },
           password: { type: 'string', minLength: 1 },
         },
-        required: ['email', 'password'],
+        required: ['loginCode', 'password'],
       },
-      AttendanceUpsertRequest: {
+      SchoolSettingsPatchRequest: {
         type: 'object',
         properties: {
-          classId: { type: 'string', format: 'uuid' },
-          date: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' },
-          entries: {
-            type: 'array',
-            minItems: 1,
-            items: {
-              type: 'object',
-              properties: {
-                studentId: { type: 'string', format: 'uuid' },
-                status: { type: 'string', enum: ['PRESENT', 'ABSENT', 'LEAVE'] },
-              },
-              required: ['studentId', 'status'],
-            },
-          },
+          name: { type: 'string' },
+          address: { type: 'string' },
+          academicYear: { type: 'string' },
+          enableFeeAlerts: { type: 'boolean' },
+          enableOnlineFees: { type: 'boolean' },
+          enableTicketing: { type: 'boolean' },
         },
-        required: ['classId', 'date', 'entries'],
-      },
-      CreateExamRequest: {
-        type: 'object',
-        properties: {
-          name: { type: 'string', minLength: 1 },
-          academicYear: { type: 'string', minLength: 4 },
-        },
-        required: ['name', 'academicYear'],
-      },
-      PublishExamRequest: {
-        type: 'object',
-        properties: {
-          examId: { type: 'string', format: 'uuid' },
-          isPublished: { type: 'boolean' },
-        },
-        required: ['examId', 'isPublished'],
-      },
-      MarksUpsertRequest: {
-        type: 'object',
-        properties: {
-          examId: { type: 'string', format: 'uuid' },
-          classId: { type: 'string', format: 'uuid' },
-          entries: {
-            type: 'array',
-            minItems: 1,
-            items: {
-              type: 'object',
-              properties: {
-                studentId: { type: 'string', format: 'uuid' },
-                subjectId: { type: 'string', format: 'uuid' },
-                marksObtained: { type: 'number', minimum: 0 },
-                maxMarks: { type: 'number', exclusiveMinimum: 0 },
-                remarks: { type: 'string', maxLength: 255, nullable: true },
-              },
-              required: ['studentId', 'subjectId', 'marksObtained', 'maxMarks'],
-            },
-          },
-        },
-        required: ['examId', 'classId', 'entries'],
-      },
-      CreateNoticeRequest: {
-        type: 'object',
-        properties: {
-          title: { type: 'string', minLength: 1, maxLength: 200 },
-          body: { type: 'string', minLength: 1, maxLength: 4000 },
-          targetClassId: { type: 'string', format: 'uuid', nullable: true },
-        },
-        required: ['title', 'body'],
       },
     },
   },
@@ -124,30 +50,13 @@ const openApiSpec = {
       get: {
         tags: ['System'],
         summary: 'Health check for PostgreSQL and Redis',
-        responses: {
-          '200': {
-            description: 'Service is healthy',
-            content: {
-              'application/json': {
-                schema: { $ref: '#/components/schemas/HealthResponse' },
-              },
-            },
-          },
-          '503': {
-            description: 'Database or Redis is degraded',
-            content: {
-              'application/json': {
-                schema: { $ref: '#/components/schemas/HealthResponse' },
-              },
-            },
-          },
-        },
+        responses: { '200': { description: 'Healthy' }, '503': { description: 'Degraded' } },
       },
     },
     '/api/auth/login': {
       post: {
         tags: ['Auth'],
-        summary: 'Authenticate staff user and set session cookie',
+        summary: 'Unified login via login_code and password/PIN (rate limited via Redis)',
         requestBody: {
           required: true,
           content: {
@@ -157,328 +66,133 @@ const openApiSpec = {
           },
         },
         responses: {
-          '200': { description: 'Authenticated user and school metadata' },
-          '400': { description: 'Validation error' },
-          '401': { description: 'Invalid credentials or inactive account' },
+          '200': { description: 'Authenticated; returns redirectTo, user, school' },
+          '401': { description: 'Invalid User ID or PIN/Password' },
+          '429': { description: 'Rate limit exceeded (includes Retry-After header)' },
         },
+      },
+    },
+    '/api/auth/me': {
+      get: {
+        tags: ['Auth'],
+        summary: 'Current session user, school metadata, and homeRoute',
+        security: [{ cookieAuth: [] }],
+        responses: { '200': { description: 'Current session' }, '401': { description: 'Unauthorized' } },
+      },
+    },
+    '/api/auth/logout': {
+      post: {
+        tags: ['Auth'],
+        summary: 'Clear session cookie',
+        responses: { '200': { description: 'Logged out' } },
       },
     },
     '/api/dashboard': {
       get: {
         tags: ['Dashboard'],
-        summary: 'Fetch school KPIs, unmarked classes, and recent notices',
+        summary: 'Owner/Clerk school KPIs, unmarked classes, and notices',
         security: [{ cookieAuth: [] }],
-        responses: {
-          '200': { description: 'Dashboard summary payload' },
-          '401': { description: 'Unauthorized' },
-        },
+        responses: { '200': { description: 'OK' }, '403': { description: 'Forbidden' } },
       },
     },
-    '/api/students': {
+    '/api/clerk/directory': {
       get: {
-        tags: ['Students'],
-        summary: 'List active students for the authenticated school',
+        tags: ['Clerk'],
+        summary: 'Searchable Parent/Student login_code directory with PIN reset audit summary',
         security: [{ cookieAuth: [] }],
-        parameters: [
-          {
-            name: 'classId',
-            in: 'query',
-            required: false,
-            schema: { type: 'string', format: 'uuid' },
-          },
-          {
-            name: 'search',
-            in: 'query',
-            required: false,
-            schema: { type: 'string' },
-          },
-        ],
-        responses: {
-          '200': { description: 'Array of students with class info' },
-          '401': { description: 'Unauthorized' },
-        },
+        responses: { '200': { description: 'OK' }, '403': { description: 'Forbidden' } },
       },
     },
-    '/api/students/import': {
+    '/api/clerk/users/{userId}/reset-pin': {
       post: {
-        tags: ['Students'],
-        summary: 'Bulk import students from CSV, Excel (.xlsx/.xls), or JSON rows',
+        tags: ['Clerk'],
+        summary: 'Reset Parent/Student PIN to random 6-digit value, revoke old sessions, log audit',
         security: [{ cookieAuth: [] }],
-        requestBody: {
-          required: true,
-          content: {
-            'multipart/form-data': {
-              schema: {
-                type: 'object',
-                properties: {
-                  file: { type: 'string', format: 'binary' },
-                },
-                required: ['file'],
-              },
-            },
-            'application/json': {
-              schema: {
-                type: 'object',
-                properties: {
-                  rows: { type: 'array', items: { type: 'object' } },
-                },
-                required: ['rows'],
-              },
-            },
-          },
-        },
-        responses: {
-          '200': { description: 'Import summary with importedCount, failedCount, and errorsCsv' },
-          '400': { description: 'Missing file or invalid payload' },
-          '401': { description: 'Unauthorized' },
-          '403': { description: 'Forbidden (requires SCHOOL_OWNER, ADMIN_CLERK, or SUPER_ADMIN)' },
-        },
+        responses: { '200': { description: 'OK (returns newPin once)' }, '403': { description: 'Forbidden' } },
       },
     },
-    '/api/attendance': {
+    '/api/parent/children': {
       get: {
-        tags: ['Attendance'],
-        summary: 'Get attendance sheet for a class and date',
+        tags: ['Parent'],
+        summary: 'List children linked to the authenticated PARENT',
         security: [{ cookieAuth: [] }],
-        parameters: [
-          {
-            name: 'classId',
-            in: 'query',
-            required: true,
-            schema: { type: 'string', format: 'uuid' },
-          },
-          {
-            name: 'date',
-            in: 'query',
-            required: true,
-            schema: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' },
-          },
-        ],
-        responses: {
-          '200': { description: 'Class roster with attendance statuses' },
-          '400': { description: 'Invalid query parameters' },
-          '401': { description: 'Unauthorized' },
-          '404': { description: 'Class not found' },
-        },
-      },
-      post: {
-        tags: ['Attendance'],
-        summary: 'Upsert daily attendance entries for a class',
-        security: [{ cookieAuth: [] }],
-        requestBody: {
-          required: true,
-          content: {
-            'application/json': {
-              schema: { $ref: '#/components/schemas/AttendanceUpsertRequest' },
-            },
-          },
-        },
-        responses: {
-          '200': { description: 'Attendance saved' },
-          '400': { description: 'Validation error' },
-          '401': { description: 'Unauthorized' },
-          '403': { description: 'Forbidden or student/class mismatch' },
-          '404': { description: 'Class not found' },
-        },
+        responses: { '200': { description: 'OK' }, '403': { description: 'Forbidden' } },
       },
     },
-    '/api/exams': {
+    '/api/parent/children/{studentId}/dashboard': {
       get: {
-        tags: ['Exams'],
-        summary: 'List exams for the authenticated school',
+        tags: ['Parent'],
+        summary: 'Child dashboard payload (attendance, published exam, notices, feature-flagged fee tile)',
         security: [{ cookieAuth: [] }],
-        responses: {
-          '200': { description: 'List of exams' },
-          '401': { description: 'Unauthorized' },
-        },
+        responses: { '200': { description: 'OK' }, '403': { description: 'Forbidden' } },
       },
-      post: {
-        tags: ['Exams'],
-        summary: 'Create a new exam',
+    },
+    '/api/student/dashboard': {
+      get: {
+        tags: ['Student'],
+        summary: 'Self student dashboard payload (strictly excludes fee status fields)',
         security: [{ cookieAuth: [] }],
-        requestBody: {
-          required: true,
-          content: {
-            'application/json': {
-              schema: { $ref: '#/components/schemas/CreateExamRequest' },
-            },
-          },
-        },
-        responses: {
-          '201': { description: 'Exam created' },
-          '400': { description: 'Validation error' },
-          '401': { description: 'Unauthorized' },
-          '403': { description: 'Forbidden (requires SCHOOL_OWNER, ADMIN_CLERK, or SUPER_ADMIN)' },
-        },
+        responses: { '200': { description: 'OK' }, '403': { description: 'Forbidden' } },
+      },
+    },
+    '/api/school/settings': {
+      get: {
+        tags: ['Owner'],
+        summary: 'Get school settings and feature flags (SCHOOL_OWNER/SUPER_ADMIN only)',
+        security: [{ cookieAuth: [] }],
+        responses: { '200': { description: 'OK' }, '403': { description: 'Forbidden' } },
       },
       patch: {
-        tags: ['Exams'],
-        summary: 'Publish or unpublish an exam',
+        tags: ['Owner'],
+        summary: 'Update school settings and feature flags (SCHOOL_OWNER/SUPER_ADMIN only)',
         security: [{ cookieAuth: [] }],
         requestBody: {
           required: true,
           content: {
             'application/json': {
-              schema: { $ref: '#/components/schemas/PublishExamRequest' },
+              schema: { $ref: '#/components/schemas/SchoolSettingsPatchRequest' },
             },
           },
         },
-        responses: {
-          '200': { description: 'Exam updated' },
-          '400': { description: 'Validation error' },
-          '401': { description: 'Unauthorized' },
-          '403': { description: 'Forbidden (requires SCHOOL_OWNER, ADMIN_CLERK, or SUPER_ADMIN)' },
-          '404': { description: 'Exam not found' },
-        },
+        responses: { '200': { description: 'OK' }, '403': { description: 'Forbidden' } },
       },
+    },
+    '/api/staff': {
+      get: { tags: ['Owner'], summary: 'List staff accounts', security: [{ cookieAuth: [] }], responses: { '200': { description: 'OK' } } },
+      post: { tags: ['Owner'], summary: 'Create ADMIN_CLERK or TEACHER account', security: [{ cookieAuth: [] }], responses: { '201': { description: 'Created' } } },
+      patch: { tags: ['Owner'], summary: 'Update or deactivate staff account', security: [{ cookieAuth: [] }], responses: { '200': { description: 'Updated' } } },
+    },
+    '/api/students': {
+      get: { tags: ['Students'], summary: 'List active students (staff only)', security: [{ cookieAuth: [] }], responses: { '200': { description: 'OK' } } },
+    },
+    '/api/students/import': {
+      post: { tags: ['Students'], summary: 'Bulk CSV/Excel import with atomic login_code and sibling dedupe', security: [{ cookieAuth: [] }], responses: { '200': { description: 'OK' } } },
+    },
+    '/api/attendance': {
+      get: { tags: ['Attendance'], summary: 'Get attendance sheet (staff only)', security: [{ cookieAuth: [] }], responses: { '200': { description: 'OK' } } },
+      post: { tags: ['Attendance'], summary: 'Mark attendance (OWNER/SUPER_ADMIN/assigned TEACHER)', security: [{ cookieAuth: [] }], responses: { '200': { description: 'OK' } } },
+    },
+    '/api/exams': {
+      get: { tags: ['Exams'], summary: 'List exams (unpublished hidden from PARENT/STUDENT)', security: [{ cookieAuth: [] }], responses: { '200': { description: 'OK' } } },
+      post: { tags: ['Exams'], summary: 'Create exam', security: [{ cookieAuth: [] }], responses: { '201': { description: 'Created' } } },
+      patch: { tags: ['Exams'], summary: 'Publish/unpublish exam (SCHOOL_OWNER/SUPER_ADMIN only)', security: [{ cookieAuth: [] }], responses: { '200': { description: 'OK' } } },
     },
     '/api/marks': {
-      get: {
-        tags: ['Marks'],
-        summary: 'Get students, subjects, and marks for an exam and class',
-        security: [{ cookieAuth: [] }],
-        parameters: [
-          {
-            name: 'examId',
-            in: 'query',
-            required: true,
-            schema: { type: 'string', format: 'uuid' },
-          },
-          {
-            name: 'classId',
-            in: 'query',
-            required: true,
-            schema: { type: 'string', format: 'uuid' },
-          },
-        ],
-        responses: {
-          '200': { description: 'Marks grid data' },
-          '400': { description: 'examId and classId are required' },
-          '401': { description: 'Unauthorized' },
-          '404': { description: 'Exam or class not found' },
-        },
-      },
-      post: {
-        tags: ['Marks'],
-        summary: 'Upsert marks for students in an exam and class',
-        security: [{ cookieAuth: [] }],
-        requestBody: {
-          required: true,
-          content: {
-            'application/json': {
-              schema: { $ref: '#/components/schemas/MarksUpsertRequest' },
-            },
-          },
-        },
-        responses: {
-          '200': { description: 'Marks saved' },
-          '400': { description: 'Validation error' },
-          '401': { description: 'Unauthorized' },
-          '403': { description: 'Forbidden or invalid student/class' },
-          '404': { description: 'Exam or class not found' },
-        },
-      },
+      get: { tags: ['Marks'], summary: 'Get marks grid (staff only)', security: [{ cookieAuth: [] }], responses: { '200': { description: 'OK' } } },
+      post: { tags: ['Marks'], summary: 'Upsert marks (assigned TEACHER/CLERK/OWNER)', security: [{ cookieAuth: [] }], responses: { '200': { description: 'OK' } } },
     },
     '/api/marks/pdf': {
-      get: {
-        tags: ['Marks'],
-        summary: 'Download a single student marksheet PDF or bulk class ZIP archive',
-        security: [{ cookieAuth: [] }],
-        parameters: [
-          {
-            name: 'examId',
-            in: 'query',
-            required: true,
-            schema: { type: 'string', format: 'uuid' },
-          },
-          {
-            name: 'studentId',
-            in: 'query',
-            required: false,
-            schema: { type: 'string', format: 'uuid' },
-          },
-          {
-            name: 'classId',
-            in: 'query',
-            required: false,
-            schema: { type: 'string', format: 'uuid' },
-          },
-          {
-            name: 'bulk',
-            in: 'query',
-            required: false,
-            schema: { type: 'boolean' },
-          },
-        ],
-        responses: {
-          '200': {
-            description: 'PDF marksheet or ZIP archive of PDFs',
-            content: {
-              'application/pdf': {
-                schema: { type: 'string', format: 'binary' },
-              },
-              'application/zip': {
-                schema: { type: 'string', format: 'binary' },
-              },
-            },
-          },
-          '400': { description: 'Missing required parameters' },
-          '401': { description: 'Unauthorized' },
-          '404': { description: 'School, exam, or student not found' },
-        },
-      },
+      get: { tags: ['Marks'], summary: 'Download marksheet PDF or bulk ZIP (RBAC & publish guarded)', security: [{ cookieAuth: [] }], responses: { '200': { description: 'PDF/ZIP' } } },
     },
     '/api/notices': {
-      get: {
-        tags: ['Notices'],
-        summary: 'List notices for the authenticated school',
-        security: [{ cookieAuth: [] }],
-        responses: {
-          '200': { description: 'List of notices' },
-          '401': { description: 'Unauthorized' },
-        },
-      },
-      post: {
-        tags: ['Notices'],
-        summary: 'Create a school-wide or class-targeted notice',
-        security: [{ cookieAuth: [] }],
-        requestBody: {
-          required: true,
-          content: {
-            'application/json': {
-              schema: { $ref: '#/components/schemas/CreateNoticeRequest' },
-            },
-          },
-        },
-        responses: {
-          '201': { description: 'Notice created' },
-          '400': { description: 'Validation error' },
-          '401': { description: 'Unauthorized' },
-          '403': { description: 'Forbidden' },
-          '404': { description: 'Target class not found' },
-        },
-      },
+      get: { tags: ['Notices'], summary: 'List class-scoped notices', security: [{ cookieAuth: [] }], responses: { '200': { description: 'OK' } } },
+      post: { tags: ['Notices'], summary: 'Create notice (OWNER all, CLERK ROUTINE only)', security: [{ cookieAuth: [] }], responses: { '201': { description: 'Created' } } },
+    },
+    '/api/classes': {
+      get: { tags: ['Classes'], summary: 'List classes and subjects (staff only)', security: [{ cookieAuth: [] }], responses: { '200': { description: 'OK' } } },
     },
     '/api/parent/{shareToken}': {
-      get: {
-        tags: ['Parent Portal'],
-        summary: 'Public parent portal payload for a student shareToken',
-        parameters: [
-          {
-            name: 'shareToken',
-            in: 'path',
-            required: true,
-            schema: { type: 'string' },
-          },
-        ],
-        responses: {
-          '200': {
-            description: 'Student attendance summary, latest published exam marks, and notices',
-          },
-          '400': { description: 'Missing shareToken' },
-          '404': { description: 'Student link not found or inactive' },
-        },
-      },
+      get: { tags: ['Legacy'], summary: 'Deprecated share link endpoint (disabled unless ENABLE_LEGACY_SHARE_LINKS=true)', responses: { '404': { description: 'Disabled' } } },
     },
   },
 };

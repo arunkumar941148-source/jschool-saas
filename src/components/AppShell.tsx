@@ -10,6 +10,8 @@ import {
   FileSpreadsheet,
   LogOut,
   GraduationCap,
+  ClipboardList,
+  BookOpen,
 } from 'lucide-react';
 
 interface AppShellProps {
@@ -17,25 +19,73 @@ interface AppShellProps {
   schoolCode?: string;
   userName?: string;
   userRole?: string;
+  userLoginCode?: string;
   children: React.ReactNode;
 }
 
-const NAV_ITEMS = [
-  { href: '/dashboard', label: 'Home', icon: LayoutDashboard },
-  { href: '/attendance', label: 'Attendance', icon: CheckSquare },
-  { href: '/students', label: 'Students', icon: Users },
-  { href: '/marks', label: 'Marks & PDF', icon: FileSpreadsheet },
-];
+interface NavItem {
+  href: string;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+}
+
+function getNavItemsForRole(role?: string): NavItem[] {
+  switch (role) {
+    case 'ADMIN_CLERK':
+      return [
+        { href: '/clerk', label: 'Clerk Desk', icon: ClipboardList },
+        { href: '/students', label: 'Students', icon: Users },
+        { href: '/marks', label: 'Marks & PDF', icon: FileSpreadsheet },
+        { href: '/attendance', label: 'Attendance', icon: CheckSquare },
+      ];
+    case 'TEACHER':
+      return [
+        { href: '/attendance', label: 'Attendance', icon: CheckSquare },
+        { href: '/marks', label: 'Marks & PDF', icon: FileSpreadsheet },
+        { href: '/students', label: 'Students', icon: Users },
+      ];
+    case 'PARENT':
+      return [{ href: '/parent', label: 'Children', icon: BookOpen }];
+    case 'STUDENT':
+      return [{ href: '/student', label: 'My Portal', icon: BookOpen }];
+    default:
+      return [
+        { href: '/dashboard', label: 'Home', icon: LayoutDashboard },
+        { href: '/clerk', label: 'Clerk Desk', icon: ClipboardList },
+        { href: '/attendance', label: 'Attendance', icon: CheckSquare },
+        { href: '/students', label: 'Students', icon: Users },
+        { href: '/marks', label: 'Marks & PDF', icon: FileSpreadsheet },
+      ];
+  }
+}
+
+function getHomeHref(role?: string): string {
+  switch (role) {
+    case 'ADMIN_CLERK':
+      return '/clerk';
+    case 'TEACHER':
+      return '/attendance';
+    case 'PARENT':
+      return '/parent';
+    case 'STUDENT':
+      return '/student';
+    default:
+      return '/dashboard';
+  }
+}
 
 export function AppShell({
   schoolName = 'School SaaS',
   schoolCode,
   userName,
   userRole,
+  userLoginCode,
   children,
 }: AppShellProps) {
   const pathname = usePathname();
   const router = useRouter();
+  const navItems = getNavItemsForRole(userRole);
+  const homeHref = getHomeHref(userRole);
 
   async function handleLogout() {
     await fetch('/api/auth/logout', { method: 'POST' });
@@ -48,7 +98,7 @@ export function AppShell({
       <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/95 shadow-[0_1px_3px_0_rgba(15,23,42,0.04)] backdrop-blur-md">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-2.5 sm:py-3">
           <Link
-            href="/dashboard"
+            href={homeHref}
             className="flex min-h-[44px] items-center gap-2.5 rounded-xl pr-1 transition active:opacity-80"
           >
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-orange-500 to-orange-600 text-white shadow-sm">
@@ -68,6 +118,7 @@ export function AppShell({
               {userName && (
                 <p className="truncate text-xs font-medium text-slate-500">
                   {userName} • {userRole?.replace('_', ' ')}
+                  {userLoginCode ? ` (${userLoginCode})` : ''}
                 </p>
               )}
             </div>
@@ -75,7 +126,7 @@ export function AppShell({
 
           {/* Desktop Navigation */}
           <nav className="hidden items-center gap-1 md:flex">
-            {NAV_ITEMS.map((item) => {
+            {navItems.map((item) => {
               const Icon = item.icon;
               const active = pathname === item.href;
               return (
@@ -110,32 +161,39 @@ export function AppShell({
       <main className="mx-auto max-w-6xl px-4 py-5 sm:py-6">{children}</main>
 
       {/* Mobile Bottom Nav (LPU Touch style) */}
-      <nav className="fixed bottom-0 left-0 right-0 z-30 border-t border-slate-200/90 bg-white/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_12px_-4px_rgba(15,23,42,0.06)] backdrop-blur-md md:hidden">
-        <div className="grid grid-cols-4 px-1">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active = pathname === item.href;
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={`flex min-h-[54px] flex-col items-center justify-center gap-1 rounded-xl py-1.5 text-[11px] font-bold transition active:scale-95 ${
-                  active ? 'text-orange-600' : 'text-slate-500 hover:text-slate-700'
-                }`}
-              >
-                <span
-                  className={`flex h-7 w-12 items-center justify-center rounded-full transition ${
-                    active ? 'bg-orange-50 text-orange-600' : ''
+      {navItems.length > 1 && (
+        <nav className="fixed bottom-0 left-0 right-0 z-30 border-t border-slate-200/90 bg-white/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_12px_-4px_rgba(15,23,42,0.06)] backdrop-blur-md md:hidden">
+          <div
+            className="grid px-1"
+            style={{
+              gridTemplateColumns: `repeat(${Math.min(navItems.length, 5)}, minmax(0, 1fr))`,
+            }}
+          >
+            {navItems.slice(0, 5).map((item) => {
+              const Icon = item.icon;
+              const active = pathname === item.href;
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className={`flex min-h-[54px] flex-col items-center justify-center gap-1 rounded-xl py-1.5 text-[11px] font-bold transition active:scale-95 ${
+                    active ? 'text-orange-600' : 'text-slate-500 hover:text-slate-700'
                   }`}
                 >
-                  <Icon className="h-4.5 w-4.5" />
-                </span>
-                <span>{item.label}</span>
-              </Link>
-            );
-          })}
-        </div>
-      </nav>
+                  <span
+                    className={`flex h-7 w-12 items-center justify-center rounded-full transition ${
+                      active ? 'bg-orange-50 text-orange-600' : ''
+                    }`}
+                  >
+                    <Icon className="h-4.5 w-4.5" />
+                  </span>
+                  <span className="truncate">{item.label}</span>
+                </Link>
+              );
+            })}
+          </div>
+        </nav>
+      )}
     </div>
   );
 }

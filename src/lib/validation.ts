@@ -1,8 +1,12 @@
 import { z } from 'zod';
 
 export const loginSchema = z.object({
-  email: z.string().email('Valid email is required'),
-  password: z.string().min(1, 'Password is required'),
+  loginCode: z
+    .string()
+    .trim()
+    .min(1, 'User ID is required')
+    .max(32, 'User ID is too long'),
+  password: z.string().min(1, 'PIN / Password is required'),
 });
 
 export const csvStudentRowSchema = z.object({
@@ -64,4 +68,41 @@ export const createNoticeSchema = z.object({
   title: z.string().trim().min(1, 'Title is required').max(200),
   body: z.string().trim().min(1, 'Body is required').max(4000),
   targetClassId: z.string().uuid().optional().nullable(),
+  category: z.enum(['ROUTINE', 'EXECUTIVE']).optional(),
+});
+
+export const resetPinSchema = z.object({
+  reason: z.string().trim().max(255).optional(),
+});
+
+export const updateSchoolSettingsSchema = z
+  .object({
+    name: z.string().trim().min(2).max(150).optional(),
+    address: z.string().trim().min(3).max(300).optional(),
+    academicYear: z.string().trim().min(4).max(20).optional(),
+    enableFeeAlerts: z.boolean().optional(),
+    enableOnlineFees: z.boolean().optional(),
+    enableTicketing: z.boolean().optional(),
+  })
+  .refine((data) => Object.keys(data).length > 0, {
+    message: 'At least one setting field is required',
+  });
+
+export const createStaffSchema = z.object({
+  fullName: z.string().trim().min(2, 'Full name is required').max(120),
+  phone: z.string().trim().min(7).max(20).optional().nullable(),
+  email: z.string().email().optional().nullable(),
+  role: z.enum(['ADMIN_CLERK', 'TEACHER']),
+  password: z
+    .string()
+    .min(8, 'Staff password must be at least 8 characters')
+    .max(128),
+});
+
+export const updateStaffSchema = z.object({
+  userId: z.string().uuid('Valid userId is required'),
+  fullName: z.string().trim().min(2).max(120).optional(),
+  phone: z.string().trim().min(7).max(20).optional().nullable(),
+  role: z.enum(['ADMIN_CLERK', 'TEACHER']).optional(),
+  isActive: z.boolean().optional(),
 });

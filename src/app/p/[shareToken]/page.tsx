@@ -211,11 +211,17 @@ function ParentWebLinkContent() {
   if (error) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-50 p-4">
-        <div className="w-full max-w-sm rounded-2xl border border-red-200 bg-white p-6 text-center shadow-sm">
-          <p className="text-base font-bold text-red-700">{error}</p>
+        <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm">
+          <p className="text-base font-bold text-slate-900">{error}</p>
           <p className="mt-1.5 text-xs leading-relaxed text-slate-500">
-            Please contact your school office for a valid student link.
+            Parent and student access now uses the unified sign-in code portal.
           </p>
+          <a
+            href="/login"
+            className="mt-4 inline-flex min-h-[40px] items-center justify-center rounded-xl bg-orange-600 px-5 py-2 text-xs font-bold text-white transition hover:bg-orange-700"
+          >
+            Go to Unified Login
+          </a>
         </div>
       </div>
     );

@@ -7,8 +7,17 @@ export async function GET() {
   const { user, errorResponse } = await requireAuth();
   if (errorResponse) return errorResponse;
 
+  const isStaff =
+    user.role === 'SUPER_ADMIN' ||
+    user.role === 'SCHOOL_OWNER' ||
+    user.role === 'ADMIN_CLERK' ||
+    user.role === 'TEACHER';
+
   const exams = await prisma.exam.findMany({
-    where: { school_id: user.schoolId },
+    where: {
+      school_id: user.schoolId,
+      ...(isStaff ? {} : { is_published: true }),
+    },
     orderBy: { created_at: 'desc' },
   });
 
@@ -17,9 +26,9 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   const { user, errorResponse } = await requireAuth([
+    'SUPER_ADMIN',
     'SCHOOL_OWNER',
     'ADMIN_CLERK',
-    'SUPER_ADMIN',
   ]);
   if (errorResponse) return errorResponse;
 
@@ -45,10 +54,10 @@ export async function POST(req: NextRequest) {
 }
 
 export async function PATCH(req: NextRequest) {
+  // Only SCHOOL_OWNER / SUPER_ADMIN can publish or unpublish exams (ADMIN_CLERK -> 403)
   const { user, errorResponse } = await requireAuth([
-    'SCHOOL_OWNER',
-    'ADMIN_CLERK',
     'SUPER_ADMIN',
+    'SCHOOL_OWNER',
   ]);
   if (errorResponse) return errorResponse;
 

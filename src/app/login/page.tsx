@@ -1,14 +1,29 @@
 'use client';
 
 import React, { useState } from 'react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { GraduationCap, Lock, Mail, ArrowRight, ExternalLink } from 'lucide-react';
+import {
+  GraduationCap,
+  Lock,
+  UserRound,
+  ArrowRight,
+  Eye,
+  EyeOff,
+} from 'lucide-react';
+
+const DEMO_CODES = [
+  { label: 'Owner', code: 'GSAO01', secret: 'Demo@1234' },
+  { label: 'Clerk', code: 'GSAC01', secret: 'Demo@1234' },
+  { label: 'Teacher', code: 'GSAT01', secret: 'Demo@1234' },
+  { label: 'Parent', code: 'GSAP01', secret: '123456' },
+  { label: 'Student', code: 'GSAS01', secret: '123456' },
+];
 
 export default function LoginPage() {
   const router = useRouter();
-  const [email, setEmail] = useState('');
+  const [loginCode, setLoginCode] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -16,11 +31,12 @@ export default function LoginPage() {
     e.preventDefault();
     setError(null);
     setLoading(true);
+    const normalizedCode = loginCode.trim().toUpperCase();
     try {
       const res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ loginCode: normalizedCode, password }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -28,16 +44,16 @@ export default function LoginPage() {
         setLoading(false);
         return;
       }
-      router.push('/dashboard');
+      router.push(data.redirectTo || '/');
     } catch {
       setError('Network error. Please try again.');
       setLoading(false);
     }
   }
 
-  function fillDemo(demoEmail: string) {
-    setEmail(demoEmail);
-    setPassword('Demo@1234');
+  function fillDemo(code: string, secret: string) {
+    setLoginCode(code);
+    setPassword(secret);
     setError(null);
   }
 
@@ -52,7 +68,7 @@ export default function LoginPage() {
             JSchool SaaS Portal
           </h1>
           <p className="mt-1 text-sm text-slate-500">
-            Sign in for Admin, Clerk, or Teacher access
+            One unified sign-in for all school roles
           </p>
         </div>
 
@@ -67,38 +83,60 @@ export default function LoginPage() {
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-slate-600">
-              Email Address
+            <label
+              htmlFor="login-code-input"
+              className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-slate-600"
+            >
+              User ID
             </label>
             <div className="relative">
-              <Mail className="pointer-events-none absolute left-3.5 top-3.5 h-4 w-4 text-slate-400" />
+              <UserRound className="pointer-events-none absolute left-3.5 top-3.5 h-4 w-4 text-slate-400" />
               <input
-                type="email"
+                id="login-code-input"
+                type="text"
+                autoComplete="username"
                 required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                data-testid="login-email"
-                placeholder="owner@demo01.edu"
-                className="min-h-[44px] w-full rounded-xl border border-slate-300 py-2.5 pl-10 pr-3.5 text-sm text-slate-900 outline-none transition focus:border-orange-500 focus:ring-2 focus:ring-orange-200"
+                value={loginCode}
+                onChange={(e) => setLoginCode(e.target.value)}
+                data-testid="login-code-input"
+                placeholder="e.g., GSAT01"
+                className="min-h-[44px] w-full rounded-xl border border-slate-300 py-2.5 pl-10 pr-3.5 text-sm font-semibold uppercase tracking-wide text-slate-900 outline-none transition placeholder:font-normal placeholder:normal-case placeholder:tracking-normal focus:border-orange-500 focus:ring-2 focus:ring-orange-200"
               />
             </div>
           </div>
 
           <div>
-            <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-slate-600">
-              Password
+            <label
+              htmlFor="login-password-input"
+              className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-slate-600"
+            >
+              PIN / Password
             </label>
             <div className="relative">
               <Lock className="pointer-events-none absolute left-3.5 top-3.5 h-4 w-4 text-slate-400" />
               <input
-                type="password"
+                id="login-password-input"
+                type={showPassword ? 'text' : 'password'}
+                autoComplete="current-password"
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                data-testid="login-password"
-                placeholder="••••••••"
-                className="min-h-[44px] w-full rounded-xl border border-slate-300 py-2.5 pl-10 pr-3.5 text-sm text-slate-900 outline-none transition focus:border-orange-500 focus:ring-2 focus:ring-orange-200"
+                data-testid="login-password-input"
+                placeholder="Enter your PIN or password"
+                className="min-h-[44px] w-full rounded-xl border border-slate-300 py-2.5 pl-10 pr-11 text-sm text-slate-900 outline-none transition focus:border-orange-500 focus:ring-2 focus:ring-orange-200"
               />
+              <button
+                type="button"
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                onClick={() => setShowPassword((v) => !v)}
+                className="absolute right-2.5 top-2.5 flex h-6 w-6 items-center justify-center rounded-lg text-slate-400 transition hover:text-slate-600"
+              >
+                {showPassword ? (
+                  <EyeOff className="h-4 w-4" />
+                ) : (
+                  <Eye className="h-4 w-4" />
+                )}
+              </button>
             </div>
           </div>
 
@@ -113,42 +151,56 @@ export default function LoginPage() {
           </button>
         </form>
 
-        {/* Demo Quick Fill */}
-        <div className="mt-6 border-t border-slate-100 pt-5">
-          <p className="mb-2.5 text-xs font-bold uppercase tracking-wider text-slate-400">
-            Demo Accounts (DEMO01)
+        {/* Mandatory Code Pattern Legend */}
+        <div
+          data-testid="login-code-legend"
+          className="mt-5 rounded-xl border border-orange-100 bg-orange-50/70 px-4 py-3 text-xs leading-relaxed text-slate-700"
+        >
+          <p className="font-bold text-slate-900">
+            ID Format:{' '}
+            <span className="font-mono text-orange-700">[School Code]</span> +{' '}
+            <span className="font-mono text-orange-700">[Role]</span> +{' '}
+            <span className="font-mono text-orange-700">[Number]</span>
           </p>
-          <div className="grid grid-cols-3 gap-2">
-            <button
-              type="button"
-              onClick={() => fillDemo('owner@demo01.edu')}
-              className="min-h-[40px] rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-orange-50 hover:text-orange-700"
-            >
-              Owner
-            </button>
-            <button
-              type="button"
-              onClick={() => fillDemo('clerk@demo01.edu')}
-              className="min-h-[40px] rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-orange-50 hover:text-orange-700"
-            >
-              Clerk
-            </button>
-            <button
-              type="button"
-              onClick={() => fillDemo('teacher1@demo01.edu')}
-              className="min-h-[40px] rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-orange-50 hover:text-orange-700"
-            >
-              Teacher
-            </button>
-          </div>
+          <p className="mt-1">
+            Example:{' '}
+            <span className="rounded bg-white px-1.5 py-0.5 font-mono font-bold text-slate-900 ring-1 ring-slate-200">
+              GSA
+            </span>{' '}
+            <span className="rounded bg-white px-1.5 py-0.5 font-mono font-bold text-orange-700 ring-1 ring-orange-200">
+              T
+            </span>{' '}
+            <span className="rounded bg-white px-1.5 py-0.5 font-mono font-bold text-slate-900 ring-1 ring-slate-200">
+              01
+            </span>{' '}
+            &rarr; Gyan Sthali Academy &middot; Teacher &middot; ID 01
+          </p>
+          <p className="mt-1.5 text-[11px] text-slate-600">
+            <em>
+              Role Codes: <strong>O</strong> Owner &middot; <strong>C</strong>{' '}
+              Clerk &middot; <strong>T</strong> Teacher &middot;{' '}
+              <strong>P</strong> Parent &middot; <strong>S</strong> Student
+            </em>
+          </p>
+        </div>
 
-          <Link
-            href="/p/demo-student-aarav-01"
-            className="mt-4 flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-orange-200 bg-orange-50/70 py-2 text-xs font-bold text-orange-700 transition hover:bg-orange-100"
-          >
-            Preview Parent Web-Link (No Login)
-            <ExternalLink className="h-3.5 w-3.5" />
-          </Link>
+        {/* Demo Quick Fill */}
+        <div className="mt-5 border-t border-slate-100 pt-4">
+          <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            Demo Accounts (GSA)
+          </p>
+          <div className="grid grid-cols-5 gap-1.5">
+            {DEMO_CODES.map((d) => (
+              <button
+                key={d.code}
+                type="button"
+                onClick={() => fillDemo(d.code, d.secret)}
+                className="min-h-[38px] rounded-lg border border-slate-200 bg-slate-50 px-1 py-1.5 text-[11px] font-semibold text-slate-700 transition hover:bg-orange-50 hover:text-orange-700"
+              >
+                {d.label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
     </div>

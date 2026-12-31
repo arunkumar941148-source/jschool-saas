@@ -1,11 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { requireAuth } from '@/lib/auth';
+import { getTeacherAssignedClassIds, requireAuth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { attendanceUpsertSchema } from '@/lib/validation';
 import { redis } from '@/lib/redis';
 
 export async function GET(req: NextRequest) {
-  const { user, errorResponse } = await requireAuth();
+  const { user, errorResponse } = await requireAuth([
+    'SUPER_ADMIN',
+    'SCHOOL_OWNER',
+    'ADMIN_CLERK',
+    'TEACHER',
+  ]);
   if (errorResponse) return errorResponse;
 
   const { searchParams } = new URL(req.url);
@@ -24,6 +29,16 @@ export async function GET(req: NextRequest) {
   });
   if (!cls) {
     return NextResponse.json({ error: 'Class not found' }, { status: 404 });
+  }
+
+  if (user.role === 'TEACHER') {
+    const assigned = await getTeacherAssignedClassIds(user.schoolId, user.userId);
+    if (!assigned.includes(classId)) {
+      return NextResponse.json(
+        { error: 'Forbidden: Class not assigned to teacher.' },
+        { status: 403 }
+      );
+    }
   }
 
   const targetDate = new Date(`${dateStr}T00:00:00.000Z`);
@@ -64,11 +79,11 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  // ADMIN_CLERK is View Only for attendance per v2.2 RBAC matrix
   const { user, errorResponse } = await requireAuth([
-    'SCHOOL_OWNER',
-    'ADMIN_CLERK',
-    'TEACHER',
     'SUPER_ADMIN',
+    'SCHOOL_OWNER',
+    'TEACHER',
   ]);
   if (errorResponse) return errorResponse;
 
@@ -90,7 +105,16 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Class not found' }, { status: 404 });
     }
 
-    // Verify all students belong to this school and class
+    if (user.role === 'TEACHER') {
+      const assigned = await getTeacherAssignedClassIds(user.schoolId, user.userId);
+      if (!assigned.includes(classId)) {
+        return NextResponse.json(
+          { error: 'Forbidden: Class not assigned to teacher.' },
+          { status: 403 }
+        );
+      }
+    }
+
     const studentIds = entries.map((e) => e.studentId);
     const validStudents = await prisma.student.findMany({
       where: {
@@ -136,10 +160,11 @@ export async function POST(req: NextRequest) {
       )
     );
 
-    // Invalidate parent dashboard cache for affected students
     try {
       if (redis.status === 'ready') {
-        const keys = validStudents.map((s) => `parent:${s.share_token}`);
+        const keys = validStudents
+          .filter((s) => Boolean(s.share_token))
+          .map((s) => `parent:${s.share_token}`);
         if (keys.length > 0) await redis.del(...keys);
       }
     } catch {

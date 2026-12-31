@@ -32,8 +32,10 @@ describe('auth helpers', () => {
       userId: '11111111-1111-4111-8111-111111111111',
       schoolId: '22222222-2222-4222-8222-222222222222',
       role: 'SCHOOL_OWNER',
-      email: 'owner@demo01.edu',
-      fullName: 'Demo School Owner',
+      loginCode: 'GSAO01',
+      email: 'owner@gsa.edu',
+      fullName: 'GSA School Owner',
+      tokenVersion: 1,
     };
 
     it('signs and verifies a valid session token', async () => {
@@ -43,6 +45,19 @@ describe('auth helpers', () => {
 
       const decoded = await verifySessionToken(token);
       expect(decoded).toEqual(samplePayload);
+    });
+
+    it('accepts nullable email for PARENT and STUDENT accounts', async () => {
+      const parentPayload: SessionPayload = {
+        ...samplePayload,
+        role: 'PARENT',
+        loginCode: 'GSAP01',
+        email: null,
+        fullName: 'Demo Parent',
+      };
+      const token = await signSessionToken(parentPayload);
+      const decoded = await verifySessionToken(token);
+      expect(decoded).toEqual(parentPayload);
     });
 
     it('returns null for malformed or tampered tokens', async () => {
@@ -68,14 +83,13 @@ describe('auth helpers', () => {
       expect(await verifySessionToken(foreignToken)).toBeNull();
     });
 
-    it('returns null when required session fields are missing', async () => {
+    it('returns null when required session fields are missing or role invalid', async () => {
       const secret = new TextEncoder().encode(
         process.env.JWT_SECRET ||
           'dev-jschool-secret-change-in-production-32chars'
       );
       const incompleteToken = await new SignJWT({
         userId: '11111111-1111-4111-8111-111111111111',
-        // missing schoolId, role, email, fullName
       })
         .setProtectedHeader({ alg: 'HS256' })
         .setIssuedAt()
@@ -83,6 +97,17 @@ describe('auth helpers', () => {
         .sign(secret);
 
       expect(await verifySessionToken(incompleteToken)).toBeNull();
+
+      const badRoleToken = await new SignJWT({
+        ...samplePayload,
+        role: 'UNKNOWN_ROLE',
+      })
+        .setProtectedHeader({ alg: 'HS256' })
+        .setIssuedAt()
+        .setExpirationTime('1h')
+        .sign(secret);
+
+      expect(await verifySessionToken(badRoleToken)).toBeNull();
     });
   });
 });

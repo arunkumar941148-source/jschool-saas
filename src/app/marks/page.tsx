@@ -36,7 +36,11 @@ interface StudentItem {
 export default function MarksPage() {
   const router = useRouter();
   const [school, setSchool] = useState<{ name: string; code: string } | null>(null);
-  const [user, setUser] = useState<{ fullName: string; role: string } | null>(null);
+  const [user, setUser] = useState<{
+    fullName: string;
+    role: string;
+    loginCode?: string;
+  } | null>(null);
   const [exams, setExams] = useState<ExamItem[]>([]);
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [examId, setExamId] = useState('');
@@ -60,6 +64,10 @@ export default function MarksPage() {
         return;
       }
       const me = await meRes.json();
+      if (me.user.role === 'PARENT' || me.user.role === 'STUDENT') {
+        router.push(me.homeRoute || '/login');
+        return;
+      }
       const ex = await examRes.json();
       const cls = await clsRes.json();
       setSchool(me.school);
@@ -77,10 +85,12 @@ export default function MarksPage() {
 
   useEffect(() => {
     if (!examId || !classId) return;
-    setSavedMsg(null);
+    let cancelled = false;
     fetch(`/api/marks?examId=${examId}&classId=${classId}`)
       .then((r) => r.json())
       .then((data) => {
+        if (cancelled) return;
+        setSavedMsg(null);
         setStudents(data.students || []);
         setSubjects(data.subjects || []);
         const nextGrid: Record<string, string> = {};
@@ -91,9 +101,18 @@ export default function MarksPage() {
         }
         setGrid(nextGrid);
       });
+    return () => {
+      cancelled = true;
+    };
   }, [examId, classId]);
 
   const activeExam = exams.find((e) => e.id === examId);
+  const canPublish =
+    user?.role === 'SCHOOL_OWNER' || user?.role === 'SUPER_ADMIN';
+  const canBulkZip =
+    user?.role === 'SCHOOL_OWNER' ||
+    user?.role === 'SUPER_ADMIN' ||
+    user?.role === 'ADMIN_CLERK';
 
   function updateCell(studentId: string, subjectId: string, value: string) {
     setGrid((prev) => ({
@@ -147,7 +166,7 @@ export default function MarksPage() {
   }
 
   async function togglePublish() {
-    if (!activeExam) return;
+    if (!activeExam || !canPublish) return;
     const res = await fetch('/api/exams', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
@@ -170,6 +189,7 @@ export default function MarksPage() {
       schoolCode={school?.code}
       userName={user?.fullName}
       userRole={user?.role}
+      userLoginCode={user?.loginCode}
     >
       <div className="mb-5 flex flex-col justify-between gap-3 lg:flex-row lg:items-center">
         <div>
@@ -208,7 +228,7 @@ export default function MarksPage() {
             ))}
           </select>
 
-          {activeExam && (
+          {activeExam && canPublish && (
             <button
               type="button"
               onClick={togglePublish}
@@ -233,7 +253,7 @@ export default function MarksPage() {
             </button>
           )}
 
-          {examId && classId && (
+          {examId && classId && canBulkZip && (
             <a
               href={`/api/marks/pdf?examId=${examId}&classId=${classId}&bulk=true`}
               data-testid="bulk-pdf-btn"

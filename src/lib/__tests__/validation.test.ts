@@ -15,17 +15,28 @@ const VALID_UUID_3 = '33333333-3333-4333-8333-333333333333';
 
 describe('validation schemas', () => {
   describe('loginSchema', () => {
-    it('accepts valid email and password', () => {
+    it('accepts valid loginCode and password/PIN', () => {
       const result = loginSchema.safeParse({
-        email: 'owner@demo01.edu',
+        loginCode: 'GSAT01',
         password: 'Demo@1234',
       });
       expect(result.success).toBe(true);
     });
 
-    it('rejects invalid email format', () => {
+    it('accepts lowercase loginCode with surrounding whitespace', () => {
       const result = loginSchema.safeParse({
-        email: 'not-an-email',
+        loginCode: '  gsap01  ',
+        password: '123456',
+      });
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.data.loginCode).toBe('gsap01');
+      }
+    });
+
+    it('rejects empty loginCode', () => {
+      const result = loginSchema.safeParse({
+        loginCode: '   ',
         password: 'Demo@1234',
       });
       expect(result.success).toBe(false);
@@ -33,7 +44,7 @@ describe('validation schemas', () => {
 
     it('rejects empty password', () => {
       const result = loginSchema.safeParse({
-        email: 'owner@demo01.edu',
+        loginCode: 'GSAO01',
         password: '',
       });
       expect(result.success).toBe(false);

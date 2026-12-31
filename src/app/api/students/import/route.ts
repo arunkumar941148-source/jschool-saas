@@ -2,10 +2,16 @@ import { NextRequest, NextResponse } from 'next/server';
 import Papa from 'papaparse';
 import * as XLSX from 'xlsx';
 import crypto from 'crypto';
-import { requireAuth } from '@/lib/auth';
+import { UserRole } from '@prisma/client';
+import { hashPassword, requireAuth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { csvStudentRowSchema } from '@/lib/validation';
 import { bulkImportQueue } from '@/lib/queue';
+import {
+  allocateNextLoginCode,
+  generateRandomPin,
+  normalizeParentPhone,
+} from '@/lib/codes';
 
 interface RawCsvRow {
   [key: string]: unknown;
@@ -37,9 +43,9 @@ function normalizeRow(raw: RawCsvRow) {
 
 export async function POST(req: NextRequest) {
   const { user, errorResponse } = await requireAuth([
+    'SUPER_ADMIN',
     'SCHOOL_OWNER',
     'ADMIN_CLERK',
-    'SUPER_ADMIN',
   ]);
   if (errorResponse) return errorResponse;
 
@@ -89,6 +95,14 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const school = await prisma.school.findUnique({
+      where: { id: user.schoolId },
+      select: { id: true, code: true },
+    });
+    if (!school) {
+      return NextResponse.json({ error: 'School not found' }, { status: 404 });
+    }
+
     const existingStudents = await prisma.student.findMany({
       where: { school_id: user.schoolId },
       select: { admission_no: true },
@@ -113,6 +127,11 @@ export async function POST(req: NextRequest) {
       admissionNo: string;
       studentName: string;
       reason: string;
+    }> = [];
+
+    const warnings: Array<{
+      admissionNo: string;
+      message: string;
     }> = [];
 
     rawRows.forEach((raw, idx) => {
@@ -145,6 +164,15 @@ export async function POST(req: NextRequest) {
 
     let queued = false;
     let importedCount = 0;
+    const credentials: Array<{
+      admissionNo: string;
+      studentName: string;
+      studentLoginCode: string;
+      studentPin: string;
+      parentLoginCode: string;
+      parentPin: string | null; // null if linked to an existing parent
+      linkedExistingParent: boolean;
+    }> = [];
 
     if (validRows.length > 100) {
       await bulkImportQueue.add('import-students', {
@@ -154,7 +182,6 @@ export async function POST(req: NextRequest) {
       queued = true;
       importedCount = validRows.length;
     } else if (validRows.length > 0) {
-      // Auto-create missing classes & insert students in a transaction
       await prisma.$transaction(async (tx) => {
         const classCache = new Map<string, string>();
         const existingClasses = await tx.class.findMany({
@@ -165,6 +192,25 @@ export async function POST(req: NextRequest) {
             `${c.name.toLowerCase()}::${c.section.toLowerCase()}`,
             c.id
           );
+        }
+
+        // Preload existing parent accounts indexed by normalized phone
+        const existingParents = await tx.user.findMany({
+          where: { school_id: user.schoolId, role: UserRole.PARENT },
+          select: { id: true, login_code: true, full_name: true, phone: true },
+        });
+        const parentByPhone = new Map<
+          string,
+          { id: string; loginCode: string; fullName: string }
+        >();
+        for (const p of existingParents) {
+          if (p.phone) {
+            parentByPhone.set(normalizeParentPhone(p.phone), {
+              id: p.id,
+              loginCode: p.login_code,
+              fullName: p.full_name,
+            });
+          }
         }
 
         for (const row of validRows) {
@@ -182,10 +228,80 @@ export async function POST(req: NextRequest) {
             classCache.set(key, classId);
           }
 
-          await tx.student.create({
+          // 1. Atomic student login_code + random 6-digit PIN
+          const studentLoginCode = await allocateNextLoginCode(
+            tx,
+            user.schoolId,
+            school.code,
+            UserRole.STUDENT
+          );
+          const studentPin = generateRandomPin();
+          const studentPasswordHash = await hashPassword(studentPin);
+
+          const studentUser = await tx.user.create({
+            data: {
+              school_id: user.schoolId,
+              login_code: studentLoginCode,
+              full_name: row.studentName,
+              email: null,
+              phone: row.parentPhone,
+              password_hash: studentPasswordHash,
+              role: UserRole.STUDENT,
+            },
+          });
+
+          // 2. Sibling deduplication: match existing PARENT by normalized phone
+          const normalizedPhone = normalizeParentPhone(row.parentPhone);
+          let parentRecord = parentByPhone.get(normalizedPhone);
+          let parentPin: string | null = null;
+          let linkedExistingParent = false;
+
+          if (parentRecord) {
+            linkedExistingParent = true;
+            if (
+              parentRecord.fullName.trim().toLowerCase() !==
+              row.parentName.trim().toLowerCase()
+            ) {
+              warnings.push({
+                admissionNo: row.admissionNo,
+                message: `Phone matched existing parent ${parentRecord.loginCode} (${parentRecord.fullName}) while CSV listed "${row.parentName}".`,
+              });
+            }
+          } else {
+            const parentLoginCode = await allocateNextLoginCode(
+              tx,
+              user.schoolId,
+              school.code,
+              UserRole.PARENT
+            );
+            parentPin = generateRandomPin();
+            const parentPasswordHash = await hashPassword(parentPin);
+
+            const createdParent = await tx.user.create({
+              data: {
+                school_id: user.schoolId,
+                login_code: parentLoginCode,
+                full_name: row.parentName,
+                email: null,
+                phone: row.parentPhone,
+                password_hash: parentPasswordHash,
+                role: UserRole.PARENT,
+              },
+            });
+            parentRecord = {
+              id: createdParent.id,
+              loginCode: createdParent.login_code,
+              fullName: createdParent.full_name,
+            };
+            parentByPhone.set(normalizedPhone, parentRecord);
+          }
+
+          // 3. Create Student linked to student user & ParentStudent link
+          const student = await tx.student.create({
             data: {
               school_id: user.schoolId,
               class_id: classId,
+              user_id: studentUser.id,
               admission_no: row.admissionNo,
               roll_no: row.rollNo,
               full_name: row.studentName,
@@ -193,6 +309,24 @@ export async function POST(req: NextRequest) {
               parent_phone: row.parentPhone,
               share_token: crypto.randomBytes(12).toString('hex'),
             },
+          });
+
+          await tx.parentStudent.create({
+            data: {
+              school_id: user.schoolId,
+              parent_user_id: parentRecord.id,
+              student_id: student.id,
+            },
+          });
+
+          credentials.push({
+            admissionNo: row.admissionNo,
+            studentName: row.studentName,
+            studentLoginCode,
+            studentPin,
+            parentLoginCode: parentRecord.loginCode,
+            parentPin,
+            linkedExistingParent,
           });
           importedCount++;
         }
@@ -211,13 +345,18 @@ export async function POST(req: NextRequest) {
           )
         : null;
 
-    return NextResponse.json({
-      importedCount,
-      failedCount: failedRows.length,
-      queued,
-      errors: failedRows,
-      errorsCsv,
-    });
+    return NextResponse.json(
+      {
+        importedCount,
+        failedCount: failedRows.length,
+        queued,
+        errors: failedRows,
+        warnings,
+        credentials,
+        errorsCsv,
+      },
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
   } catch (err) {
     console.error('[Student Import] error:', err);
     return NextResponse.json(

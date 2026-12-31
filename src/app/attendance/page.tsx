@@ -64,7 +64,11 @@ function AttendanceContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [school, setSchool] = useState<{ name: string; code: string } | null>(null);
-  const [user, setUser] = useState<{ fullName: string; role: string } | null>(null);
+  const [user, setUser] = useState<{
+    fullName: string;
+    role: string;
+    loginCode?: string;
+  } | null>(null);
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [classId, setClassId] = useState('');
   const [date, setDate] = useState(todayIsoDate());
@@ -85,6 +89,10 @@ function AttendanceContent() {
         return;
       }
       const me = await meRes.json();
+      if (me.user.role === 'PARENT' || me.user.role === 'STUDENT') {
+        router.push(me.homeRoute || '/login');
+        return;
+      }
       const cls = await clsRes.json();
       setSchool(me.school);
       setUser(me.user);
@@ -105,15 +113,21 @@ function AttendanceContent() {
 
   useEffect(() => {
     if (!classId || !date) return;
-    setSavedBanner(null);
-    setLoadingStudents(true);
+    let cancelled = false;
     fetch(`/api/attendance?classId=${classId}&date=${date}`)
       .then((r) => r.json())
       .then((data) => {
+        if (cancelled) return;
+        setSavedBanner(null);
         setStudents(data.students || []);
         setIsMarked(Boolean(data.isMarked));
       })
-      .finally(() => setLoadingStudents(false));
+      .finally(() => {
+        if (!cancelled) setLoadingStudents(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [classId, date]);
 
   function toggleStudent(studentId: string) {
@@ -151,6 +165,7 @@ function AttendanceContent() {
     }
   }
 
+  const isViewOnly = user?.role === 'ADMIN_CLERK';
   const presentCount = students.filter((s) => s.status === 'PRESENT').length;
   const absentCount = students.filter((s) => s.status === 'ABSENT').length;
   const leaveCount = students.filter((s) => s.status === 'LEAVE').length;
@@ -161,7 +176,16 @@ function AttendanceContent() {
       schoolCode={school?.code}
       userName={user?.fullName}
       userRole={user?.role}
+      userLoginCode={user?.loginCode}
     >
+      {isViewOnly && (
+        <div
+          data-testid="attendance-view-only-banner"
+          className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs font-semibold text-amber-800"
+        >
+          View Only: Admin Clerks can inspect attendance status; only Teachers and the School Owner can mark attendance.
+        </div>
+      )}
       <div className="mb-4 flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <div>
           <h1 className="text-xl font-extrabold tracking-tight text-slate-900">
@@ -251,9 +275,10 @@ function AttendanceContent() {
               <button
                 key={st.id}
                 type="button"
-                onClick={() => toggleStudent(st.id)}
+                disabled={isViewOnly}
+                onClick={() => !isViewOnly && toggleStudent(st.id)}
                 data-testid={`attendance-toggle-${st.admission_no}`}
-                className={`flex min-h-[64px] items-center justify-between gap-2 rounded-2xl border p-3.5 text-left shadow-xs transition active:scale-[0.98] ${
+                className={`flex min-h-[64px] items-center justify-between gap-2 rounded-2xl border p-3.5 text-left shadow-xs transition active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-80 ${
                   isPresent
                     ? 'border-emerald-200/90 bg-white hover:border-emerald-300'
                     : isAbsent
@@ -296,23 +321,25 @@ function AttendanceContent() {
       )}
 
       {/* Sticky Save Bar */}
-      <div className="fixed bottom-16 left-0 right-0 z-20 border-t border-slate-200/90 bg-white/95 px-4 py-2.5 shadow-[0_-4px_12px_-4px_rgba(15,23,42,0.06)] backdrop-blur-md md:bottom-0">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
-          <span className="text-xs font-semibold text-slate-600 sm:text-sm">
-            {students.length} students • {presentCount} Present
-          </span>
-          <button
-            type="button"
-            onClick={handleSave}
-            disabled={saving || students.length === 0}
-            data-testid="save-attendance-btn"
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-orange-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-orange-700 active:scale-[0.98] disabled:opacity-50"
-          >
-            <Save className="h-4 w-4" />
-            {saving ? 'Saving...' : 'Save Attendance'}
-          </button>
+      {!isViewOnly && (
+        <div className="fixed bottom-16 left-0 right-0 z-20 border-t border-slate-200/90 bg-white/95 px-4 py-2.5 shadow-[0_-4px_12px_-4px_rgba(15,23,42,0.06)] backdrop-blur-md md:bottom-0">
+          <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
+            <span className="text-xs font-semibold text-slate-600 sm:text-sm">
+              {students.length} students • {presentCount} Present
+            </span>
+            <button
+              type="button"
+              onClick={handleSave}
+              disabled={saving || students.length === 0}
+              data-testid="save-attendance-btn"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-orange-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-orange-700 active:scale-[0.98] disabled:opacity-50"
+            >
+              <Save className="h-4 w-4" />
+              {saving ? 'Saving...' : 'Save Attendance'}
+            </button>
+          </div>
         </div>
-      </div>
+      )}
     </AppShell>
   );
 }

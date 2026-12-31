@@ -1,4 +1,9 @@
-import { PrismaClient, AttendanceStatus, UserRole } from '@prisma/client';
+import {
+  PrismaClient,
+  AttendanceStatus,
+  NoticeCategory,
+  UserRole,
+} from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 
@@ -22,79 +27,143 @@ function deterministicToken(seed: string): string {
 }
 
 async function main() {
-  console.log('Seeding Demo Public School (DEMO01) & Springfield Academy (SPR02)...');
+  console.log('Seeding JSchool SaaS v2.2 (GSA, SPR02, SYS)...');
 
-  const passwordHash = await bcrypt.hash('Demo@1234', 10);
+  // Deterministic demo credentials ONLY for local/E2E testing
+  const staffPasswordHash = await bcrypt.hash('Demo@1234', 10);
+  const demoPinHash = await bcrypt.hash('123456', 10);
 
-  // 1. Primary School: Demo Public School (DEMO01)
-  const demoSchool = await prisma.school.upsert({
-    where: { code: 'DEMO01' },
+  // 0. Platform Tenant for SUPER_ADMIN (SYSA01)
+  const sysSchool = await prisma.school.upsert({
+    where: { code: 'SYS' },
     update: {},
     create: {
-      name: 'Demo Public School',
-      code: 'DEMO01',
+      name: 'JSchool Platform Admin',
+      code: 'SYS',
+      address: 'Platform HQ',
+      academic_year: '2026-27',
+    },
+  });
+
+  await prisma.user.upsert({
+    where: { login_code: 'SYSA01' },
+    update: {},
+    create: {
+      school_id: sysSchool.id,
+      login_code: 'SYSA01',
+      full_name: 'Platform Super Admin',
+      email: null,
+      phone: '9000000001',
+      password_hash: staffPasswordHash,
+      role: UserRole.SUPER_ADMIN,
+    },
+  });
+
+  // 1. Primary Demo School: Gyan Sthali Academy (GSA)
+  const gsaSchool = await prisma.school.upsert({
+    where: { code: 'GSA' },
+    update: {
+      name: 'Gyan Sthali Academy',
+      enable_fee_alerts: true,
+    },
+    create: {
+      name: 'Gyan Sthali Academy',
+      code: 'GSA',
       address: 'Sector 14, Knowledge Park, New Delhi - 110001',
       academic_year: '2026-27',
-      enable_fee_alerts: false,
+      enable_fee_alerts: true,
       enable_online_fees: false,
       enable_ticketing: false,
     },
   });
 
-  // 2. Staff Accounts for DEMO01
+  // 2. Staff Accounts for GSA (unified login_code)
   const owner = await prisma.user.upsert({
-    where: { email: 'owner@demo01.edu' },
-    update: {},
+    where: { login_code: 'GSAO01' },
+    update: { school_id: gsaSchool.id },
     create: {
-      school_id: demoSchool.id,
+      school_id: gsaSchool.id,
+      login_code: 'GSAO01',
       full_name: 'Rajeshwari Menon',
-      email: 'owner@demo01.edu',
+      email: 'owner@gsa.edu',
       phone: '9810000001',
-      password_hash: passwordHash,
+      password_hash: staffPasswordHash,
       role: UserRole.SCHOOL_OWNER,
     },
   });
 
-  await prisma.user.upsert({
-    where: { email: 'clerk@demo01.edu' },
-    update: {},
+  const clerk = await prisma.user.upsert({
+    where: { login_code: 'GSAC01' },
+    update: { school_id: gsaSchool.id },
     create: {
-      school_id: demoSchool.id,
+      school_id: gsaSchool.id,
+      login_code: 'GSAC01',
       full_name: 'Suresh Nair',
-      email: 'clerk@demo01.edu',
+      email: 'clerk@gsa.edu',
       phone: '9810000002',
-      password_hash: passwordHash,
+      password_hash: staffPasswordHash,
       role: UserRole.ADMIN_CLERK,
     },
   });
 
   const teacher1 = await prisma.user.upsert({
-    where: { email: 'teacher1@demo01.edu' },
-    update: {},
+    where: { login_code: 'GSAT01' },
+    update: { school_id: gsaSchool.id },
     create: {
-      school_id: demoSchool.id,
+      school_id: gsaSchool.id,
+      login_code: 'GSAT01',
       full_name: 'Priya Deshmukh',
-      email: 'teacher1@demo01.edu',
+      email: 'teacher1@gsa.edu',
       phone: '9810000003',
-      password_hash: passwordHash,
+      password_hash: staffPasswordHash,
       role: UserRole.TEACHER,
     },
   });
 
   const teacher2 = await prisma.user.upsert({
-    where: { email: 'teacher2@demo01.edu' },
-    update: {},
+    where: { login_code: 'GSAT02' },
+    update: { school_id: gsaSchool.id },
     create: {
-      school_id: demoSchool.id,
+      school_id: gsaSchool.id,
+      login_code: 'GSAT02',
       full_name: 'Vikram Kulkarni',
-      email: 'teacher2@demo01.edu',
+      email: 'teacher2@gsa.edu',
       phone: '9810000004',
-      password_hash: passwordHash,
+      password_hash: staffPasswordHash,
       role: UserRole.TEACHER,
     },
   });
 
-  // 3. Classes: Class 6-A, Class 7-A, Class 8-A
+  // 3. Parent & Student demo accounts (GSAP01 linked to 2 siblings, GSAS01 linked to 1st)
+  const demoParent = await prisma.user.upsert({
+    where: { login_code: 'GSAP01' },
+    update: { school_id: gsaSchool.id },
+    create: {
+      school_id: gsaSchool.id,
+      login_code: 'GSAP01',
+      full_name: 'Rajesh Sharma',
+      email: null,
+      phone: '9810000101',
+      password_hash: demoPinHash,
+      role: UserRole.PARENT,
+    },
+  });
+
+  const demoStudentUser = await prisma.user.upsert({
+    where: { login_code: 'GSAS01' },
+    update: { school_id: gsaSchool.id },
+    create: {
+      school_id: gsaSchool.id,
+      login_code: 'GSAS01',
+      full_name: 'Aarav Sharma',
+      email: null,
+      phone: '9810000101',
+      password_hash: demoPinHash,
+      role: UserRole.STUDENT,
+    },
+  });
+
+  // 4. Classes: Class 6-A, Class 7-A, Class 8-A
   const classConfigs = [
     { name: 'Class 6', section: 'A', teacherId: teacher1.id, prefix: '6A' },
     { name: 'Class 7', section: 'A', teacherId: teacher2.id, prefix: '7A' },
@@ -106,43 +175,44 @@ async function main() {
     const cls = await prisma.class.upsert({
       where: {
         school_id_name_section: {
-          school_id: demoSchool.id,
+          school_id: gsaSchool.id,
           name: cfg.name,
           section: cfg.section,
         },
       },
       update: { class_teacher_id: cfg.teacherId },
       create: {
-        school_id: demoSchool.id,
+        school_id: gsaSchool.id,
         name: cfg.name,
         section: cfg.section,
         class_teacher_id: cfg.teacherId,
       },
     });
-    createdClasses.push({ cls, prefix: cfg.prefix });
+    createdClasses.push({ cls, prefix: cfg.prefix, teacherId: cfg.teacherId });
   }
 
-  // 4. Subjects (5 per class) & Students (30 per class = 90 total)
-  const allStudents: Array<{ id: string; classId: string; index: number }> = [];
+  // 5. Subjects (5 per class) & Students (30 per class = 90 total)
+  const allStudents: Array<{ id: string; classId: string; index: number; admissionNo: string }> = [];
   const classSubjectsMap = new Map<string, Array<{ id: string; name: string; maxMarks: number }>>();
 
   for (let cIdx = 0; cIdx < createdClasses.length; cIdx++) {
-    const { cls, prefix } = createdClasses[cIdx];
+    const { cls, prefix, teacherId } = createdClasses[cIdx];
     const subjectsForClass: Array<{ id: string; name: string; maxMarks: number }> = [];
 
     for (const subName of SUBJECT_NAMES) {
       const subject = await prisma.subject.upsert({
         where: {
           school_id_class_id_name: {
-            school_id: demoSchool.id,
+            school_id: gsaSchool.id,
             class_id: cls.id,
             name: subName,
           },
         },
-        update: {},
+        update: { teacher_id: teacherId },
         create: {
-          school_id: demoSchool.id,
+          school_id: gsaSchool.id,
           class_id: cls.id,
+          teacher_id: teacherId,
           name: subName,
           max_marks: 100,
         },
@@ -154,38 +224,87 @@ async function main() {
     for (let i = 1; i <= 30; i++) {
       const firstName = FIRST_NAMES[(i - 1 + cIdx * 7) % FIRST_NAMES.length];
       const lastName = LAST_NAMES[(i - 1 + cIdx * 3) % LAST_NAMES.length];
-      const admissionNo = `DEMO-${prefix}-${String(i).padStart(3, '0')}`;
-      const shareToken =
-        cIdx === 0 && i === 1
-          ? 'demo-student-aarav-01'
-          : deterministicToken(`${demoSchool.code}-${admissionNo}`);
+      const admissionNo = `GSA-${prefix}-${String(i).padStart(3, '0')}`;
+      const isSiblingOne = cIdx === 0 && i === 1;
+      const isSiblingTwo = cIdx === 0 && i === 2;
+
+      const shareToken = isSiblingOne
+        ? 'demo-student-aarav-01'
+        : deterministicToken(`${gsaSchool.code}-${admissionNo}`);
 
       const student = await prisma.student.upsert({
         where: {
           school_id_admission_no: {
-            school_id: demoSchool.id,
+            school_id: gsaSchool.id,
             admission_no: admissionNo,
           },
         },
-        update: {},
+        update: isSiblingOne
+          ? { user_id: demoStudentUser.id, parent_name: 'Rajesh Sharma', parent_phone: '9810000101' }
+          : isSiblingTwo
+          ? { parent_name: 'Rajesh Sharma', parent_phone: '9810000101' }
+          : {},
         create: {
-          school_id: demoSchool.id,
+          school_id: gsaSchool.id,
           class_id: cls.id,
+          user_id: isSiblingOne ? demoStudentUser.id : null,
           admission_no: admissionNo,
           roll_no: i,
           full_name: `${firstName} ${lastName}`,
-          parent_name: `Mr./Mrs. ${lastName}`,
-          parent_phone: `98${String(10000000 + cIdx * 100 + i).slice(0, 8)}`,
+          parent_name:
+            isSiblingOne || isSiblingTwo ? 'Rajesh Sharma' : `Mr./Mrs. ${lastName}`,
+          parent_phone:
+            isSiblingOne || isSiblingTwo
+              ? '9810000101'
+              : `98${String(10000000 + cIdx * 100 + i).slice(0, 8)}`,
           share_token: shareToken,
         },
       });
-      allStudents.push({ id: student.id, classId: cls.id, index: i + cIdx * 30 });
+      allStudents.push({ id: student.id, classId: cls.id, index: i + cIdx * 30, admissionNo });
+
+      // Link GSAP01 to first 2 students (multi-child switcher)
+      if (isSiblingOne || isSiblingTwo) {
+        await prisma.parentStudent.upsert({
+          where: {
+            parent_user_id_student_id: {
+              parent_user_id: demoParent.id,
+              student_id: student.id,
+            },
+          },
+          update: {},
+          create: {
+            school_id: gsaSchool.id,
+            parent_user_id: demoParent.id,
+            student_id: student.id,
+          },
+        });
+      }
     }
   }
 
-  // 5. 30 Days of Historical Attendance
+  // Initialize LoginCodeCounter for GSA so future imports never collide
+  const gsaCounters: Array<{ role: UserRole; last_number: number }> = [
+    { role: UserRole.SCHOOL_OWNER, last_number: 1 },
+    { role: UserRole.ADMIN_CLERK, last_number: 1 },
+    { role: UserRole.TEACHER, last_number: 2 },
+    { role: UserRole.PARENT, last_number: 1 },
+    { role: UserRole.STUDENT, last_number: 1 },
+  ];
+  for (const c of gsaCounters) {
+    await prisma.loginCodeCounter.upsert({
+      where: { school_id_role: { school_id: gsaSchool.id, role: c.role } },
+      update: {},
+      create: {
+        school_id: gsaSchool.id,
+        role: c.role,
+        last_number: c.last_number,
+      },
+    });
+  }
+
+  // 6. 30 Days of Historical Attendance
   const existingAttendanceCount = await prisma.attendance.count({
-    where: { school_id: demoSchool.id },
+    where: { school_id: gsaSchool.id },
   });
 
   if (existingAttendanceCount === 0) {
@@ -200,7 +319,9 @@ async function main() {
     }> = [];
 
     for (let d = 1; d <= 30; d++) {
-      const date = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - d));
+      const date = new Date(
+        Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - d)
+      );
       for (const st of allStudents) {
         const mod = (st.index + d) % 20;
         let status: AttendanceStatus = AttendanceStatus.PRESENT;
@@ -208,7 +329,7 @@ async function main() {
         else if (mod === 10) status = AttendanceStatus.LEAVE;
 
         attendanceRecords.push({
-          school_id: demoSchool.id,
+          school_id: gsaSchool.id,
           class_id: st.classId,
           student_id: st.id,
           date,
@@ -224,18 +345,18 @@ async function main() {
     });
   }
 
-  // 6. Published Exam: Mid-Term 2026-27 + Complete Marks
+  // 7. Published Exam: Mid-Term 2026-27 + Complete Marks
   const exam = await prisma.exam.upsert({
     where: {
       school_id_name_academic_year: {
-        school_id: demoSchool.id,
+        school_id: gsaSchool.id,
         name: 'Mid-Term 2026-27',
         academic_year: '2026-27',
       },
     },
     update: { is_published: true },
     create: {
-      school_id: demoSchool.id,
+      school_id: gsaSchool.id,
       name: 'Mid-Term 2026-27',
       academic_year: '2026-27',
       is_published: true,
@@ -243,7 +364,7 @@ async function main() {
   });
 
   const existingMarksCount = await prisma.mark.count({
-    where: { school_id: demoSchool.id, exam_id: exam.id },
+    where: { school_id: gsaSchool.id, exam_id: exam.id },
   });
 
   if (existingMarksCount === 0) {
@@ -259,9 +380,9 @@ async function main() {
     for (const st of allStudents) {
       const subjects = classSubjectsMap.get(st.classId) || [];
       subjects.forEach((sub, sIdx) => {
-        const score = 62 + ((st.index * 7 + sIdx * 11) % 36); // 62..97
+        const score = 62 + ((st.index * 7 + sIdx * 11) % 36);
         marksRecords.push({
-          school_id: demoSchool.id,
+          school_id: gsaSchool.id,
           exam_id: exam.id,
           student_id: st.id,
           subject_id: sub.id,
@@ -277,37 +398,43 @@ async function main() {
     });
   }
 
-  // 7. 3 Sample Notices
+  // 8. Sample Notices (mix of EXECUTIVE and ROUTINE)
   const existingNoticesCount = await prisma.notice.count({
-    where: { school_id: demoSchool.id },
+    where: { school_id: gsaSchool.id },
   });
 
   if (existingNoticesCount === 0) {
     await prisma.notice.createMany({
       data: [
         {
-          school_id: demoSchool.id,
+          school_id: gsaSchool.id,
           title: 'Mid-Term 2026-27 Results Published',
-          body: 'Parents can now view subject-wise marks and download the official A4 PDF marksheet directly from their student web-link.',
+          body: 'Parents and students can now view subject-wise marks and download the official A4 PDF marksheet from their dashboard.',
+          category: NoticeCategory.EXECUTIVE,
           target_class_id: null,
+          created_by: owner.id,
         },
         {
-          school_id: demoSchool.id,
+          school_id: gsaSchool.id,
           title: 'Annual Science Exhibition — Jan 18',
           body: 'All Class 6, 7, and 8 students are invited to submit project models to their respective science teachers by Jan 12.',
+          category: NoticeCategory.ROUTINE,
           target_class_id: null,
+          created_by: clerk.id,
         },
         {
-          school_id: demoSchool.id,
+          school_id: gsaSchool.id,
           title: 'Class 6-A Parent-Teacher Meeting',
           body: 'PTM for Class 6-A will be held this Saturday from 9:30 AM to 12:30 PM in Room 104.',
+          category: NoticeCategory.ROUTINE,
           target_class_id: createdClasses[0].cls.id,
+          created_by: clerk.id,
         },
       ],
     });
   }
 
-  // 8. Second Tenant School for Isolation Testing: Springfield Academy (SPR02)
+  // 9. Second Tenant School for Isolation Testing: Springfield Academy (SPR02)
   const schoolB = await prisma.school.upsert({
     where: { code: 'SPR02' },
     update: {},
@@ -320,15 +447,26 @@ async function main() {
   });
 
   await prisma.user.upsert({
-    where: { email: 'owner@spr02.edu' },
-    update: {},
+    where: { login_code: 'SPR02O01' },
+    update: { school_id: schoolB.id },
     create: {
       school_id: schoolB.id,
+      login_code: 'SPR02O01',
       full_name: 'Anil Kapoor',
       email: 'owner@spr02.edu',
       phone: '9900000001',
-      password_hash: passwordHash,
+      password_hash: staffPasswordHash,
       role: UserRole.SCHOOL_OWNER,
+    },
+  });
+
+  await prisma.loginCodeCounter.upsert({
+    where: { school_id_role: { school_id: schoolB.id, role: UserRole.SCHOOL_OWNER } },
+    update: {},
+    create: {
+      school_id: schoolB.id,
+      role: UserRole.SCHOOL_OWNER,
+      last_number: 1,
     },
   });
 
@@ -368,8 +506,9 @@ async function main() {
     },
   });
 
-  console.log('Seed completed! Owner:', owner.email);
-  console.log('Sample Parent Link: /p/demo-student-aarav-01');
+  console.log('Seed completed!');
+  console.log('GSA Accounts: GSAO01, GSAC01, GSAT01, GSAT02 (Demo@1234) | GSAP01, GSAS01 (PIN: 123456)');
+  console.log('SPR02 Owner: SPR02O01 (Demo@1234) | Super Admin: SYSA01 (Demo@1234)');
 }
 
 main()

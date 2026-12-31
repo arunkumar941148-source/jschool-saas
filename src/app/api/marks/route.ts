@@ -1,11 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { requireAuth } from '@/lib/auth';
+import { getTeacherAssignedClassIds, requireAuth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { marksUpsertSchema } from '@/lib/validation';
 import { redis } from '@/lib/redis';
 
 export async function GET(req: NextRequest) {
-  const { user, errorResponse } = await requireAuth();
+  const { user, errorResponse } = await requireAuth([
+    'SUPER_ADMIN',
+    'SCHOOL_OWNER',
+    'ADMIN_CLERK',
+    'TEACHER',
+  ]);
   if (errorResponse) return errorResponse;
 
   const { searchParams } = new URL(req.url);
@@ -29,6 +34,16 @@ export async function GET(req: NextRequest) {
       { error: 'Exam or class not found' },
       { status: 404 }
     );
+  }
+
+  if (user.role === 'TEACHER') {
+    const assigned = await getTeacherAssignedClassIds(user.schoolId, user.userId);
+    if (!assigned.includes(classId)) {
+      return NextResponse.json(
+        { error: 'Forbidden: Class not assigned to teacher.' },
+        { status: 403 }
+      );
+    }
   }
 
   const [students, subjects, marks] = await Promise.all([
@@ -78,10 +93,10 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   const { user, errorResponse } = await requireAuth([
+    'SUPER_ADMIN',
     'SCHOOL_OWNER',
     'ADMIN_CLERK',
     'TEACHER',
-    'SUPER_ADMIN',
   ]);
   if (errorResponse) return errorResponse;
 
@@ -106,6 +121,36 @@ export async function POST(req: NextRequest) {
         { error: 'Exam or class not found' },
         { status: 404 }
       );
+    }
+
+    const uniqueSubjectIds = Array.from(new Set(entries.map((e) => e.subjectId)));
+    const subjects = await prisma.subject.findMany({
+      where: {
+        id: { in: uniqueSubjectIds },
+        school_id: user.schoolId,
+        class_id: classId,
+      },
+      select: { id: true, teacher_id: true },
+    });
+
+    if (subjects.length !== uniqueSubjectIds.length) {
+      return NextResponse.json(
+        { error: 'Invalid subject(s) for this school/class' },
+        { status: 403 }
+      );
+    }
+
+    if (user.role === 'TEACHER') {
+      const isHomeroomTeacher = cls.class_teacher_id === user.userId;
+      const unauthorizedSubject = subjects.find((s) =>
+        s.teacher_id ? s.teacher_id !== user.userId : !isHomeroomTeacher
+      );
+      if (unauthorizedSubject) {
+        return NextResponse.json(
+          { error: 'Forbidden: Subject/class is not assigned to this teacher.' },
+          { status: 403 }
+        );
+      }
     }
 
     const uniqueStudentIds = Array.from(new Set(entries.map((e) => e.studentId)));
@@ -155,7 +200,9 @@ export async function POST(req: NextRequest) {
 
     try {
       if (redis.status === 'ready') {
-        const keys = validStudents.map((s) => `parent:${s.share_token}`);
+        const keys = validStudents
+          .filter((s) => Boolean(s.share_token))
+          .map((s) => `parent:${s.share_token}`);
         if (keys.length > 0) await redis.del(...keys);
       }
     } catch {

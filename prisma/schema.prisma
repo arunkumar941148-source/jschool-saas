@@ -12,12 +12,19 @@ enum UserRole {
   SCHOOL_OWNER
   ADMIN_CLERK
   TEACHER
+  PARENT
+  STUDENT
 }
 
 enum AttendanceStatus {
   PRESENT
   ABSENT
   LEAVE
+}
+
+enum NoticeCategory {
+  ROUTINE
+  EXECUTIVE
 }
 
 model School {
@@ -33,35 +40,47 @@ model School {
   created_at          DateTime @default(now())
   updated_at          DateTime @updatedAt
 
-  users      User[]
-  classes    Class[]
-  students   Student[]
-  subjects   Subject[]
-  attendance Attendance[]
-  exams      Exam[]
-  marks      Mark[]
-  notices    Notice[]
+  users               User[]
+  classes             Class[]
+  students            Student[]
+  subjects            Subject[]
+  attendance          Attendance[]
+  exams               Exam[]
+  marks               Mark[]
+  notices             Notice[]
+  parent_links        ParentStudent[]
+  login_code_counters LoginCodeCounter[]
+  pin_reset_audits    PinResetAudit[]
 
   @@map("schools")
 }
 
 model User {
-  id            String   @id @default(uuid()) @db.Uuid
-  school_id     String   @db.Uuid
-  full_name     String
-  email         String   @unique
-  phone         String
-  password_hash String
-  role          UserRole
-  is_active     Boolean  @default(true)
-  created_at    DateTime @default(now())
-  updated_at    DateTime @updatedAt
+  id              String   @id @default(uuid()) @db.Uuid
+  school_id       String   @db.Uuid
+  login_code      String   @unique
+  full_name       String
+  email           String?  @unique
+  phone           String?
+  password_hash   String
+  role            UserRole
+  is_active       Boolean  @default(true)
+  must_change_pin Boolean  @default(false)
+  token_version   Int      @default(1)
+  created_at      DateTime @default(now())
+  updated_at      DateTime @updatedAt
 
-  school             School       @relation(fields: [school_id], references: [id], onDelete: Cascade)
-  homeroom_classes   Class[]      @relation("ClassTeacher")
-  marked_attendances Attendance[] @relation("MarkedBy")
+  school             School          @relation(fields: [school_id], references: [id], onDelete: Cascade)
+  homeroom_classes   Class[]         @relation("ClassTeacher")
+  taught_subjects    Subject[]       @relation("SubjectTeacher")
+  marked_attendances Attendance[]    @relation("MarkedBy")
+  created_notices    Notice[]        @relation("NoticeAuthor")
+  student_profile    Student?        @relation("StudentUser")
+  children_links     ParentStudent[] @relation("ParentLinks")
+  pin_resets_target  PinResetAudit[] @relation("PinResetTarget")
+  pin_resets_actor   PinResetAudit[] @relation("PinResetActor")
 
-  @@index([school_id])
+  @@index([school_id, role])
   @@map("users")
 }
 
@@ -90,37 +109,43 @@ model Student {
   id           String   @id @default(uuid()) @db.Uuid
   school_id    String   @db.Uuid
   class_id     String   @db.Uuid
+  user_id      String?  @unique @db.Uuid
   admission_no String
   roll_no      Int
   full_name    String
   parent_name  String
   parent_phone String
-  share_token  String   @unique
+  share_token  String?  @unique
   is_active    Boolean  @default(true)
   created_at   DateTime @default(now())
   updated_at   DateTime @updatedAt
 
-  school     School       @relation(fields: [school_id], references: [id], onDelete: Cascade)
-  class      Class        @relation(fields: [class_id], references: [id], onDelete: Cascade)
-  attendance Attendance[]
-  marks      Mark[]
+  school       School          @relation(fields: [school_id], references: [id], onDelete: Cascade)
+  class        Class           @relation(fields: [class_id], references: [id], onDelete: Cascade)
+  user         User?           @relation("StudentUser", fields: [user_id], references: [id], onDelete: SetNull)
+  parent_links ParentStudent[]
+  attendance   Attendance[]
+  marks        Mark[]
 
   @@unique([school_id, admission_no])
   @@index([school_id, class_id])
+  @@index([school_id, parent_phone])
   @@index([share_token])
   @@map("students")
 }
 
 model Subject {
-  id        String @id @default(uuid()) @db.Uuid
-  school_id String @db.Uuid
-  class_id  String @db.Uuid
-  name      String
-  max_marks Int    @default(100)
+  id         String  @id @default(uuid()) @db.Uuid
+  school_id  String  @db.Uuid
+  class_id   String  @db.Uuid
+  teacher_id String? @db.Uuid
+  name       String
+  max_marks  Int     @default(100)
 
-  school School @relation(fields: [school_id], references: [id], onDelete: Cascade)
-  class  Class  @relation(fields: [class_id], references: [id], onDelete: Cascade)
-  marks  Mark[]
+  school  School @relation(fields: [school_id], references: [id], onDelete: Cascade)
+  class   Class  @relation(fields: [class_id], references: [id], onDelete: Cascade)
+  teacher User?  @relation("SubjectTeacher", fields: [teacher_id], references: [id], onDelete: SetNull)
+  marks   Mark[]
 
   @@unique([school_id, class_id, name])
   @@index([school_id, class_id])
@@ -189,16 +214,64 @@ model Mark {
 }
 
 model Notice {
-  id              String   @id @default(uuid()) @db.Uuid
-  school_id       String   @db.Uuid
+  id              String         @id @default(uuid()) @db.Uuid
+  school_id       String         @db.Uuid
   title           String
-  body            String   @db.Text
-  target_class_id String?  @db.Uuid
-  published_at    DateTime @default(now())
+  body            String         @db.Text
+  category        NoticeCategory @default(ROUTINE)
+  target_class_id String?        @db.Uuid
+  created_by      String?        @db.Uuid
+  published_at    DateTime       @default(now())
 
   school       School @relation(fields: [school_id], references: [id], onDelete: Cascade)
   target_class Class? @relation(fields: [target_class_id], references: [id], onDelete: SetNull)
+  author       User?  @relation("NoticeAuthor", fields: [created_by], references: [id], onDelete: SetNull)
 
   @@index([school_id, published_at])
   @@map("notices")
+}
+
+model ParentStudent {
+  id             String   @id @default(uuid()) @db.Uuid
+  school_id      String   @db.Uuid
+  parent_user_id String   @db.Uuid
+  student_id     String   @db.Uuid
+  created_at     DateTime @default(now())
+
+  school  School  @relation(fields: [school_id], references: [id], onDelete: Cascade)
+  parent  User    @relation("ParentLinks", fields: [parent_user_id], references: [id], onDelete: Cascade)
+  student Student @relation(fields: [student_id], references: [id], onDelete: Cascade)
+
+  @@unique([parent_user_id, student_id])
+  @@index([school_id, parent_user_id])
+  @@map("parent_students")
+}
+
+model LoginCodeCounter {
+  id          String   @id @default(uuid()) @db.Uuid
+  school_id   String   @db.Uuid
+  role        UserRole
+  last_number Int      @default(0)
+  updated_at  DateTime @updatedAt
+
+  school School @relation(fields: [school_id], references: [id], onDelete: Cascade)
+
+  @@unique([school_id, role])
+  @@map("login_code_counters")
+}
+
+model PinResetAudit {
+  id             String   @id @default(uuid()) @db.Uuid
+  school_id      String   @db.Uuid
+  target_user_id String   @db.Uuid
+  actor_user_id  String   @db.Uuid
+  reason         String?
+  created_at     DateTime @default(now())
+
+  school School @relation(fields: [school_id], references: [id], onDelete: Cascade)
+  target User   @relation("PinResetTarget", fields: [target_user_id], references: [id], onDelete: Cascade)
+  actor  User   @relation("PinResetActor", fields: [actor_user_id], references: [id], onDelete: Restrict)
+
+  @@index([school_id, target_user_id])
+  @@map("pin_reset_audits")
 }

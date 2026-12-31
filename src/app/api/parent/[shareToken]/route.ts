@@ -10,6 +10,13 @@ export async function GET(
   _req: NextRequest,
   context: { params: Promise<{ shareToken: string }> }
 ) {
+  if (process.env.ENABLE_LEGACY_SHARE_LINKS !== 'true') {
+    return NextResponse.json(
+      { error: 'Legacy share links are disabled. Please sign in at /login.' },
+      { status: 404 }
+    );
+  }
+
   const { shareToken } = await context.params;
   if (!shareToken) {
     return NextResponse.json({ error: 'Missing token' }, { status: 400 });

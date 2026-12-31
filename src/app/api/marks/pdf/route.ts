@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import JSZip from 'jszip';
-import { requireAuth } from '@/lib/auth';
+import {
+  getParentLinkedStudentIds,
+  getTeacherAssignedClassIds,
+  requireAuth,
+} from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { calculateExamResult } from '@/lib/calculations';
 import { generateMarksheetPdfBuffer } from '@/lib/pdf';
@@ -19,6 +23,27 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: 'examId is required' }, { status: 400 });
   }
 
+  const isPrivilegedStaff =
+    user.role === 'SUPER_ADMIN' ||
+    user.role === 'SCHOOL_OWNER' ||
+    user.role === 'ADMIN_CLERK';
+
+  // Bulk ZIP only for SUPER_ADMIN, SCHOOL_OWNER, ADMIN_CLERK
+  if (bulk) {
+    if (!isPrivilegedStaff) {
+      return NextResponse.json(
+        { error: 'Forbidden: Bulk marksheet export requires owner or clerk role.' },
+        { status: 403 }
+      );
+    }
+    if (!classId) {
+      return NextResponse.json(
+        { error: 'classId is required for bulk ZIP' },
+        { status: 400 }
+      );
+    }
+  }
+
   const [school, exam] = await Promise.all([
     prisma.school.findUnique({ where: { id: user.schoolId } }),
     prisma.exam.findFirst({ where: { id: examId, school_id: user.schoolId } }),
@@ -28,6 +53,14 @@ export async function GET(req: NextRequest) {
     return NextResponse.json(
       { error: 'School or exam not found' },
       { status: 404 }
+    );
+  }
+
+  // Only privileged staff may generate draft/unpublished marksheet PDFs
+  if (!exam.is_published && !isPrivilegedStaff) {
+    return NextResponse.json(
+      { error: 'Forbidden: Unpublished exam marksheets cannot be downloaded.' },
+      { status: 403 }
     );
   }
 
@@ -87,6 +120,7 @@ export async function GET(req: NextRequest) {
       headers: {
         'Content-Type': 'application/zip',
         'Content-Disposition': `attachment; filename="marksheets_${exam.name.replace(/\s+/g, '_')}.zip"`,
+        'Cache-Control': 'no-store',
       },
     });
   }
@@ -112,6 +146,36 @@ export async function GET(req: NextRequest) {
 
   if (!student) {
     return NextResponse.json({ error: 'Student not found' }, { status: 404 });
+  }
+
+  if (user.role === 'STUDENT' && student.user_id !== user.userId) {
+    return NextResponse.json(
+      { error: 'Forbidden: You may only download your own marksheet.' },
+      { status: 403 }
+    );
+  }
+
+  if (user.role === 'PARENT') {
+    const linkedIds = await getParentLinkedStudentIds(user.schoolId, user.userId);
+    if (!linkedIds.includes(student.id)) {
+      return NextResponse.json(
+        { error: 'Forbidden: Student is not linked to this parent account.' },
+        { status: 403 }
+      );
+    }
+  }
+
+  if (user.role === 'TEACHER') {
+    const assignedClasses = await getTeacherAssignedClassIds(
+      user.schoolId,
+      user.userId
+    );
+    if (!assignedClasses.includes(student.class_id)) {
+      return NextResponse.json(
+        { error: 'Forbidden: Class not assigned to teacher.' },
+        { status: 403 }
+      );
+    }
   }
 
   const result = calculateExamResult(
@@ -148,6 +212,7 @@ export async function GET(req: NextRequest) {
     headers: {
       'Content-Type': 'application/pdf',
       'Content-Disposition': `attachment; filename="marksheet_${student.admission_no}.pdf"`,
+      'Cache-Control': 'no-store',
     },
   });
 }

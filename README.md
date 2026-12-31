@@ -1,6 +1,6 @@
-# JSchool SaaS (Phase 0 & Phase 1 MVP)
+# JSchool SaaS (v2.2 Unified Login & Role-Driven Flows)
 
-Multi-tenant School Management SaaS built with **Next.js (App Router)**, **TypeScript**, **Tailwind CSS**, **PostgreSQL 16 (Prisma)**, **Redis 7 (BullMQ)**, and **Playwright**.
+Multi-tenant School Management SaaS built with **Next.js 16 (App Router)**, **TypeScript**, **Tailwind CSS**, **PostgreSQL 16 (Prisma 6)**, **Redis 7 (BullMQ + Auth Rate Limiting)**, and **Playwright**.
 
 ## Quick Start
 
@@ -14,9 +14,10 @@ Multi-tenant School Management SaaS built with **Next.js (App Router)**, **TypeS
    cp .env.example .env
    ```
 
-3. **Run Migrations & Seed Demo Data:**
+3. **Push Schema & Seed Demo Data:**
    ```bash
-   npx prisma migrate dev
+   npx prisma generate
+   npx prisma db push
    npx tsx prisma/seed.ts
    ```
 
@@ -25,27 +26,25 @@ Multi-tenant School Management SaaS built with **Next.js (App Router)**, **TypeS
    npm run dev
    ```
 
-## Demo Accounts (`Demo Public School` — `DEMO01`)
+## Unified Login Demo Accounts (`Gyan Sthali Academy` — `GSA`)
 
-| Role | Email | Password |
-| :--- | :--- | :--- |
-| `SCHOOL_OWNER` | `owner@demo01.edu` | `Demo@1234` |
-| `ADMIN_CLERK` | `clerk@demo01.edu` | `Demo@1234` |
-| `TEACHER` | `teacher1@demo01.edu` | `Demo@1234` |
-| `TEACHER` | `teacher2@demo01.edu` | `Demo@1234` |
+Every role signs in at **`/login`** using the unified code pattern **`[SCHOOL_CODE][ROLE_CHAR][ID]`**:
 
-- **Sample Parent Web-Link (No Login):** `http://localhost:3000/p/demo-student-aarav-01`
-- **Isolation Test School (`SPR02`):** `owner@spr02.edu` / `Demo@1234`
+| Role | User ID (`login_code`) | Secret | Post-Login Route |
+| :--- | :--- | :--- | :--- |
+| `SCHOOL_OWNER` | `GSAO01` | `Demo@1234` | `/dashboard` |
+| `ADMIN_CLERK` | `GSAC01` | `Demo@1234` | `/clerk` |
+| `TEACHER` | `GSAT01`, `GSAT02` | `Demo@1234` | `/attendance` |
+| `PARENT` | `GSAP01` *(2 linked children)* | `123456` | `/parent` |
+| `STUDENT` | `GSAS01` | `123456` | `/student` |
+| `SUPER_ADMIN` | `SYSA01` | `Demo@1234` | `/dashboard` |
+
+- **Isolation Test School (`SPR02`):** `SPR02O01` / `Demo@1234`
+- **Legacy Share Links:** Disabled by default (`ENABLE_LEGACY_SHARE_LINKS=true` re-enables `/p/[shareToken]`).
 
 ## Testing (SDET)
 
-- **Unit Tests (Vitest):**
-  ```bash
-  npx vitest run
-  ```
-- **End-to-End Tests (Playwright):**
-  ```bash
-  npx playwright test
-  ```
-- **Health Check:**
-  `GET /api/health` verifies PostgreSQL and Redis connectivity.
+- **Unit Tests (Vitest):** `npm run test:unit`
+- **End-to-End Tests (Playwright):** `npm run test:e2e`
+- **Health Check:** `GET /api/health` verifies PostgreSQL and Redis connectivity.
+- **OpenAPI 3.0.3 Spec:** `GET /api/openapi`

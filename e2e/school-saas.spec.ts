@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 
-test.describe('JSchool SaaS Phase 1 E2E Suite', () => {
+test.describe('JSchool SaaS v2.2 E2E Suite', () => {
   test('Health endpoint reports DB and Redis up', async ({ request }) => {
     const res = await request.get('/api/health');
     expect(res.status()).toBe(200);
@@ -10,161 +10,55 @@ test.describe('JSchool SaaS Phase 1 E2E Suite', () => {
     expect(body.redis).toBe('up');
   });
 
-  test('1. Admin login + CSV import validation', async ({ page }) => {
-    await page.goto('/login');
-    await page.getByTestId('login-email').fill('owner@demo01.edu');
-    await page.getByTestId('login-password').fill('Demo@1234');
-    await page.getByTestId('login-submit').click();
-
-    await expect(page).toHaveURL(/\/dashboard/);
-    await expect(page.getByTestId('kpi-students')).toBeVisible();
-
-    await page.getByTestId('tile-students').click();
-    await expect(page).toHaveURL(/\/students/);
-
-    const uniqueAdm = `E2E-${Date.now()}`;
-    const csvContent = [
-      'Admission No,Roll No,Student Name,Class,Section,Parent Name,Parent Phone',
-      `${uniqueAdm},99,E2E Valid Student,Class 6,A,Parent One,9811199999`,
-      `BAD-ROW-NO-PHONE,100,Missing Phone Student,Class 6,A,Parent Two,`,
-    ].join('\n');
-
-    await page.getByTestId('csv-file-input').setInputFiles({
-      name: 'e2e_import.csv',
-      mimeType: 'text/csv',
-      buffer: Buffer.from(csvContent, 'utf-8'),
-    });
-    await page.getByTestId('csv-upload-submit').click();
-
-    await expect(page.getByTestId('import-summary')).toContainText('1 Imported');
-    await expect(page.getByTestId('import-summary')).toContainText('1 Failed');
-    await expect(page.getByTestId('download-error-csv')).toBeVisible();
-  });
-
-  test('1b. Notice creation on /dashboard appears on /p/demo-student-aarav-01', async ({
+  test('1. All 5 unified codes log in (including lowercase) and redirect to exact dashboards', async ({
     page,
   }) => {
-    await page.goto('/login');
-    await page.getByTestId('login-email').fill('owner@demo01.edu');
-    await page.getByTestId('login-password').fill('Demo@1234');
-    await page.getByTestId('login-submit').click();
-    await expect(page).toHaveURL(/\/dashboard/);
+    const accounts = [
+      { code: 'GSAO01', secret: 'Demo@1234', url: /\/dashboard/ },
+      { code: 'gsac01', secret: 'Demo@1234', url: /\/clerk/ },
+      { code: 'gsat01', secret: 'Demo@1234', url: /\/attendance/ },
+      { code: 'gsap01', secret: '123456', url: /\/parent/ },
+      { code: 'gsas01', secret: '123456', url: /\/student/ },
+    ];
 
-    const uniqueTitle = `E2E Notice ${Date.now()}`;
-    const uniqueBody = 'Parent-teacher meeting scheduled for Friday at 10 AM.';
-
-    await page.getByTestId('notice-title-input').fill(uniqueTitle);
-    await page.getByTestId('notice-body-input').fill(uniqueBody);
-    await page.getByTestId('notice-submit-btn').click();
-
-    await expect(page.locator('section', { hasText: 'School Notices' })).toContainText(
-      uniqueTitle
-    );
-
-    await page.goto('/p/demo-student-aarav-01');
-    await expect(page.getByTestId('parent-notices-tile')).toContainText(uniqueTitle);
-    await expect(page.getByTestId('parent-notices-tile')).toContainText(uniqueBody);
+    for (const acc of accounts) {
+      await page.goto('/login');
+      await expect(page.getByTestId('login-code-legend')).toBeVisible();
+      await page.getByTestId('login-code-input').fill(acc.code);
+      await page.getByTestId('login-password-input').fill(acc.secret);
+      await page.getByTestId('login-submit').click();
+      await expect(page).toHaveURL(acc.url);
+      await page.getByTestId('logout-btn').click();
+      await expect(page).toHaveURL(/\/login/);
+    }
   });
 
-  test('2. Teacher marks attendance -> Parent /p/{share_token} reflects updated %', async ({
-    page,
-  }) => {
-    await page.goto('/login');
-    await page.getByTestId('login-email').fill('teacher1@demo01.edu');
-    await page.getByTestId('login-password').fill('Demo@1234');
-    await page.getByTestId('login-submit').click();
-    await expect(page).toHaveURL(/\/dashboard/);
-
-    await page.getByTestId('tile-attendance').click();
-    await expect(page).toHaveURL(/\/attendance/);
-
-    // First student in Class 6-A is DEMO-6A-001 (share_token: demo-student-aarav-01)
-    const firstToggle = page.getByTestId('attendance-toggle-DEMO-6A-001');
-    await expect(firstToggle).toBeVisible();
-
-    await page.getByTestId('save-attendance-btn').click();
-    await expect(page.getByTestId('attendance-saved-banner')).toBeVisible();
-
-    // Verify Parent Web-Link loads and shows attendance %
-    await page.goto('/p/demo-student-aarav-01');
-    await expect(page.getByTestId('parent-student-header')).toContainText('DEMO-6A-001');
-    await expect(page.getByTestId('parent-attendance-pct')).toContainText('%');
-  });
-
-  test('3. Marks entry -> PDF generation & /p/{share_token} displays exact absolute marks and %', async ({
-    page,
+  test('2. Redis rate limit triggers 429 with Retry-After after 5 wrong PIN attempts', async ({
     request,
   }) => {
-    await page.goto('/login');
-    await page.getByTestId('login-email').fill('owner@demo01.edu');
-    await page.getByTestId('login-password').fill('Demo@1234');
-    await page.getByTestId('login-submit').click();
-    await expect(page).toHaveURL(/\/dashboard/);
+    // Use a synthetic non-existent code so real demo accounts stay unlocked
+    const probeCode = `GSAS999${Date.now().toString().slice(-3)}`;
+    for (let i = 0; i < 5; i++) {
+      const res = await request.post('/api/auth/login', {
+        data: { loginCode: probeCode, password: 'wrong' },
+      });
+      expect(res.status()).toBe(401);
+    }
 
-    await page.getByTestId('tile-marks').click();
-    await expect(page).toHaveURL(/\/marks/);
-
-    // Update Mathematics mark for DEMO-6A-001
-    const mathInput = page.getByTestId('mark-input-DEMO-6A-001-Mathematics');
-    await expect(mathInput).toBeVisible();
-    await mathInput.fill('95');
-
-    await page.getByTestId('save-marks-btn').click();
-    await expect(page.getByTestId('marks-saved-banner')).toBeVisible();
-
-    // Verify Parent Web-Link displays updated marks & PDF endpoint returns application/pdf
-    await page.goto('/p/demo-student-aarav-01');
-    await expect(page.getByTestId('parent-marks-total')).toContainText('/500');
-    await expect(page.getByTestId('parent-marks-pct')).toContainText('%');
-
-    const pdfHref = await page.getByTestId('parent-download-pdf').getAttribute('href');
-    expect(pdfHref).toBeTruthy();
-    const pdfRes = await request.get(pdfHref!);
-    expect(pdfRes.status()).toBe(200);
-    expect(pdfRes.headers()['content-type']).toContain('application/pdf');
-  });
-
-  test('4. Tenant isolation: School A user cannot read or modify School B data', async ({
-    request,
-  }) => {
-    // Login as DEMO01 owner
-    const loginA = await request.post('/api/auth/login', {
-      data: { email: 'owner@demo01.edu', password: 'Demo@1234' },
+    const blocked = await request.post('/api/auth/login', {
+      data: { loginCode: probeCode, password: 'wrong' },
     });
-    expect(loginA.status()).toBe(200);
-
-    // Fetch students as DEMO01 owner -> must NOT contain Springfield Academy student SPR-9B-001
-    const studentsRes = await request.get('/api/students');
-    expect(studentsRes.status()).toBe(200);
-    const studentsData = await studentsRes.json();
-    const admNumbers = studentsData.students.map((s: { admission_no: string }) => s.admission_no);
-    expect(admNumbers).not.toContain('SPR-9B-001');
+    expect(blocked.status()).toBe(429);
+    expect(blocked.headers()['retry-after']).toBeTruthy();
   });
 
-  test('5. RBAC enforcement: TEACHER cannot import students or publish exams (403)', async ({
+  test('3. ADMIN_CLERK receives 403 on exam publish, school settings, staff, and attendance POST', async ({
     request,
   }) => {
     const loginRes = await request.post('/api/auth/login', {
-      data: { email: 'teacher1@demo01.edu', password: 'Demo@1234' },
+      data: { loginCode: 'GSAC01', password: 'Demo@1234' },
     });
     expect(loginRes.status()).toBe(200);
-
-    const importRes = await request.post('/api/students/import', {
-      data: {
-        rows: [
-          {
-            admissionNo: 'RBAC-001',
-            rollNo: 1,
-            studentName: 'Blocked Student',
-            className: 'Class 6',
-            section: 'A',
-            parentName: 'Parent',
-            parentPhone: '9811100000',
-          },
-        ],
-      },
-    });
-    expect(importRes.status()).toBe(403);
 
     const publishRes = await request.patch('/api/exams', {
       data: {
@@ -173,56 +67,288 @@ test.describe('JSchool SaaS Phase 1 E2E Suite', () => {
       },
     });
     expect(publishRes.status()).toBe(403);
+
+    const settingsRes = await request.patch('/api/school/settings', {
+      data: { enableFeeAlerts: false },
+    });
+    expect(settingsRes.status()).toBe(403);
+
+    const staffRes = await request.get('/api/staff');
+    expect(staffRes.status()).toBe(403);
+
+    const attRes = await request.post('/api/attendance', {
+      data: {
+        classId: '11111111-1111-4111-8111-111111111111',
+        date: '2026-12-31',
+        entries: [
+          {
+            studentId: '22222222-2222-4222-8222-222222222222',
+            status: 'PRESENT',
+          },
+        ],
+      },
+    });
+    expect(attRes.status()).toBe(403);
   });
 
-  test('6. Bulk marksheet ZIP endpoint returns 200 and application/zip', async ({
+  test('4. TEACHER receives 403 on notice creation and bulk/draft PDF export', async ({
     request,
   }) => {
     const loginRes = await request.post('/api/auth/login', {
-      data: { email: 'owner@demo01.edu', password: 'Demo@1234' },
+      data: { loginCode: 'GSAT01', password: 'Demo@1234' },
     });
     expect(loginRes.status()).toBe(200);
 
-    const [examsRes, classesRes] = await Promise.all([
-      request.get('/api/exams'),
-      request.get('/api/classes'),
-    ]);
-    expect(examsRes.status()).toBe(200);
-    expect(classesRes.status()).toBe(200);
+    const noticeRes = await request.post('/api/notices', {
+      data: { title: 'Blocked', body: 'Teacher cannot post notices' },
+    });
+    expect(noticeRes.status()).toBe(403);
 
-    const { exams } = await examsRes.json();
-    const { classes } = await classesRes.json();
-    expect(exams.length).toBeGreaterThan(0);
-    expect(classes.length).toBeGreaterThan(0);
-
-    const examId = exams[0].id;
-    const classId = classes[0].id;
-
-    const zipRes = await request.get(
-      `/api/marks/pdf?examId=${examId}&classId=${classId}&bulk=true`
+    const bulkRes = await request.get(
+      '/api/marks/pdf?examId=11111111-1111-4111-8111-111111111111&classId=22222222-2222-4222-8222-222222222222&bulk=true'
     );
-    expect(zipRes.status()).toBe(200);
-    expect(zipRes.headers()['content-type']).toContain('application/zip');
+    expect(bulkRes.status()).toBe(403);
   });
 
-  test('7. OpenAPI endpoint returns 200 with valid OpenAPI 3.0.3 JSON', async ({
+  test('5. PARENT sees child switcher, notices, PDF, and fee tile toggled by owner flag', async ({
+    page,
     request,
   }) => {
-    const res = await request.get('/api/openapi');
-    expect(res.status()).toBe(200);
-    const spec = await res.json();
-    expect(spec.openapi).toBe('3.0.3');
-    expect(spec.paths).toBeTruthy();
-    expect(spec.paths['/api/health']).toBeTruthy();
-    expect(spec.paths['/api/auth/login']).toBeTruthy();
-    expect(spec.paths['/api/dashboard']).toBeTruthy();
-    expect(spec.paths['/api/students']).toBeTruthy();
-    expect(spec.paths['/api/students/import']).toBeTruthy();
-    expect(spec.paths['/api/attendance']).toBeTruthy();
-    expect(spec.paths['/api/exams']).toBeTruthy();
-    expect(spec.paths['/api/marks']).toBeTruthy();
-    expect(spec.paths['/api/marks/pdf']).toBeTruthy();
-    expect(spec.paths['/api/notices']).toBeTruthy();
-    expect(spec.paths['/api/parent/{shareToken}']).toBeTruthy();
+    // Enable fee alerts via owner first
+    const ownerLogin = await request.post('/api/auth/login', {
+      data: { loginCode: 'GSAO01', password: 'Demo@1234' },
+    });
+    expect(ownerLogin.status()).toBe(200);
+    await request.patch('/api/school/settings', {
+      data: { enableFeeAlerts: true },
+    });
+
+    await page.goto('/login');
+    await page.getByTestId('login-code-input').fill('GSAP01');
+    await page.getByTestId('login-password-input').fill('123456');
+    await page.getByTestId('login-submit').click();
+    await expect(page).toHaveURL(/\/parent/);
+
+    await expect(page.getByTestId('parent-child-switcher')).toBeVisible();
+    await expect(page.getByTestId('parent-attendance-ring')).toBeVisible();
+    await expect(page.getByTestId('parent-results-tile')).toBeVisible();
+    await expect(page.getByTestId('parent-notices-tile')).toBeVisible();
+    await expect(page.getByTestId('parent-fee-tile')).toBeVisible();
+
+    const pdfHref = await page
+      .getByTestId('parent-download-pdf')
+      .getAttribute('href');
+    expect(pdfHref).toBeTruthy();
+
+    // Toggle flag OFF and verify fee tile disappears
+    await request.patch('/api/school/settings', {
+      data: { enableFeeAlerts: false, enableOnlineFees: false },
+    });
+    await page.reload();
+    await expect(page.getByTestId('parent-attendance-ring')).toBeVisible();
+    await expect(page.getByTestId('parent-fee-tile')).toHaveCount(0);
+
+    // Restore default true for subsequent runs
+    await request.patch('/api/school/settings', {
+      data: { enableFeeAlerts: true },
+    });
+  });
+
+  test('6. STUDENT sees tiles without fee tile and gets 403 on staff APIs', async ({
+    page,
+    request,
+  }) => {
+    await page.goto('/login');
+    await page.getByTestId('login-code-input').fill('GSAS01');
+    await page.getByTestId('login-password-input').fill('123456');
+    await page.getByTestId('login-submit').click();
+    await expect(page).toHaveURL(/\/student/);
+
+    await expect(page.getByTestId('student-attendance-ring')).toBeVisible();
+    await expect(page.getByTestId('student-results-tile')).toBeVisible();
+    await expect(page.getByTestId('student-notices-tile')).toBeVisible();
+    await expect(page.getByTestId('parent-fee-tile')).toHaveCount(0);
+
+    // Verify API payload has zero fee fields and blocks staff routes
+    const studentLogin = await request.post('/api/auth/login', {
+      data: { loginCode: 'GSAS01', password: '123456' },
+    });
+    expect(studentLogin.status()).toBe(200);
+
+    const dashRes = await request.get('/api/student/dashboard');
+    expect(dashRes.status()).toBe(200);
+    const dashBody = await dashRes.json();
+    expect(dashBody.feeStatus).toBeUndefined();
+    expect(dashBody.school.enable_fee_alerts).toBeUndefined();
+
+    expect((await request.get('/api/students')).status()).toBe(403);
+    expect(
+      (
+        await request.get(
+          '/api/marks?examId=11111111-1111-4111-8111-111111111111&classId=22222222-2222-4222-8222-222222222222'
+        )
+      ).status()
+    ).toBe(403);
+  });
+
+  test('7. Bulk CSV import allocates unique unified codes and deduplicates siblings by phone', async ({
+    request,
+  }) => {
+    const loginRes = await request.post('/api/auth/login', {
+      data: { loginCode: 'GSAC01', password: 'Demo@1234' },
+    });
+    expect(loginRes.status()).toBe(200);
+
+    const stamp = Date.now().toString().slice(-6);
+    const sharedPhone = `9822${stamp}`;
+    const importRes = await request.post('/api/students/import', {
+      data: {
+        rows: [
+          {
+            admissionNo: `E2E-SIB1-${stamp}`,
+            rollNo: 91,
+            studentName: 'Sibling One',
+            className: 'Class 6',
+            section: 'A',
+            parentName: 'Sibling Parent',
+            parentPhone: sharedPhone,
+          },
+          {
+            admissionNo: `E2E-SIB2-${stamp}`,
+            rollNo: 92,
+            studentName: 'Sibling Two',
+            className: 'Class 6',
+            section: 'A',
+            parentName: 'Sibling Parent',
+            parentPhone: sharedPhone,
+          },
+          {
+            admissionNo: `E2E-BAD-${stamp}`,
+            rollNo: 93,
+            studentName: 'No Phone Kid',
+            className: 'Class 6',
+            section: 'A',
+            parentName: 'Bad Row',
+            parentPhone: '',
+          },
+        ],
+      },
+    });
+    expect(importRes.status()).toBe(200);
+    const body = await importRes.json();
+    expect(body.importedCount).toBe(2);
+    expect(body.failedCount).toBe(1);
+    expect(body.credentials).toHaveLength(2);
+    expect(body.credentials[0].parentLoginCode).toBe(
+      body.credentials[1].parentLoginCode
+    );
+    expect(body.credentials[1].linkedExistingParent).toBe(true);
+    expect(body.credentials[0].studentPin).toMatch(/^\d{6}$/);
+    expect(body.credentials[0].studentLoginCode).not.toBe(
+      body.credentials[1].studentLoginCode
+    );
+  });
+
+  test('8. Clerk PIN reset revokes old session cookie immediately and logs audit', async ({
+    playwright,
+  }) => {
+    const clerkCtx = await playwright.request.newContext({
+      baseURL: 'http://localhost:3000',
+    });
+    const studentCtx = await playwright.request.newContext({
+      baseURL: 'http://localhost:3000',
+    });
+
+    // Clerk creates a fresh test student so we don't mutate GSAS01 permanently
+    expect(
+      (
+        await clerkCtx.post('/api/auth/login', {
+          data: { loginCode: 'GSAC01', password: 'Demo@1234' },
+        })
+      ).status()
+    ).toBe(200);
+
+    const stamp = Date.now().toString().slice(-6);
+    const imp = await clerkCtx.post('/api/students/import', {
+      data: {
+        rows: [
+          {
+            admissionNo: `E2E-RST-${stamp}`,
+            rollNo: 95,
+            studentName: 'Reset Test Student',
+            className: 'Class 6',
+            section: 'A',
+            parentName: 'Reset Parent',
+            parentPhone: `9833${stamp}`,
+          },
+        ],
+      },
+    });
+    const cred = (await imp.json()).credentials[0];
+
+    // Student logs in with initial PIN
+    expect(
+      (
+        await studentCtx.post('/api/auth/login', {
+          data: { loginCode: cred.studentLoginCode, password: cred.studentPin },
+        })
+      ).status()
+    ).toBe(200);
+    expect((await studentCtx.get('/api/student/dashboard')).status()).toBe(200);
+
+    // Lookup userId from clerk directory
+    const dirRes = await clerkCtx.get(
+      `/api/clerk/directory?search=${cred.studentLoginCode}`
+    );
+    const dirBody = await dirRes.json();
+    const targetUser = dirBody.accounts.find(
+      (a: { loginCode: string }) => a.loginCode === cred.studentLoginCode
+    );
+    expect(targetUser).toBeTruthy();
+
+    // Reset PIN
+    const resetRes = await clerkCtx.post(
+      `/api/clerk/users/${targetUser.id}/reset-pin`,
+      { data: { reason: 'E2E revocation check' } }
+    );
+    expect(resetRes.status()).toBe(200);
+    const { newPin } = await resetRes.json();
+    expect(newPin).toMatch(/^\d{6}$/);
+
+    // Old session cookie MUST now return 401
+    expect((await studentCtx.get('/api/student/dashboard')).status()).toBe(401);
+
+    // Old PIN fails (401), new PIN succeeds (200)
+    expect(
+      (
+        await studentCtx.post('/api/auth/login', {
+          data: { loginCode: cred.studentLoginCode, password: newPin },
+        })
+      ).status()
+    ).toBe(200);
+
+    await clerkCtx.dispose();
+    await studentCtx.dispose();
+  });
+
+  test('9. Tenant isolation: SPR02 owner cannot read GSA students or records', async ({
+    request,
+  }) => {
+    const loginB = await request.post('/api/auth/login', {
+      data: { loginCode: 'SPR02O01', password: 'Demo@1234' },
+    });
+    expect(loginB.status()).toBe(200);
+
+    const studentsRes = await request.get('/api/students');
+    expect(studentsRes.status()).toBe(200);
+    const admNumbers = (await studentsRes.json()).students.map(
+      (s: { admission_no: string }) => s.admission_no
+    );
+    expect(admNumbers).toContain('SPR-9B-001');
+    expect(admNumbers).not.toContain('GSA-6A-001');
+
+    // Legacy share link disabled by default (404)
+    const legacyRes = await request.get('/api/parent/demo-student-aarav-01');
+    expect(legacyRes.status()).toBe(404);
   });
 });

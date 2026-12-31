@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
+import { getHomeRouteForRole } from '@/lib/codes';
 
 export async function GET() {
   const { user, errorResponse } = await requireAuth();
@@ -24,5 +25,9 @@ export async function GET() {
     return NextResponse.json({ error: 'School not found' }, { status: 404 });
   }
 
-  return NextResponse.json({ user, school });
+  return NextResponse.json({
+    user,
+    school,
+    homeRoute: getHomeRouteForRole(user.role),
+  });
 }

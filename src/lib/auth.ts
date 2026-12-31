@@ -3,6 +3,8 @@ import bcrypt from 'bcryptjs';
 import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 import type { UserRole } from '@prisma/client';
+import { prisma } from '@/lib/prisma';
+import { redis } from '@/lib/redis';
 
 export const SESSION_COOKIE_NAME = 'jschool_session';
 
@@ -10,9 +12,20 @@ export interface SessionPayload {
   userId: string;
   schoolId: string;
   role: UserRole;
-  email: string;
+  loginCode: string;
+  email: string | null;
   fullName: string;
+  tokenVersion: number;
 }
+
+const VALID_ROLES: ReadonlySet<string> = new Set([
+  'SUPER_ADMIN',
+  'SCHOOL_OWNER',
+  'ADMIN_CLERK',
+  'TEACHER',
+  'PARENT',
+  'STUDENT',
+]);
 
 function getJwtSecret(): Uint8Array {
   const secret =
@@ -48,8 +61,11 @@ export async function verifySessionToken(
       typeof payload.userId !== 'string' ||
       typeof payload.schoolId !== 'string' ||
       typeof payload.role !== 'string' ||
-      typeof payload.email !== 'string' ||
-      typeof payload.fullName !== 'string'
+      !VALID_ROLES.has(payload.role) ||
+      typeof payload.loginCode !== 'string' ||
+      (payload.email !== null && typeof payload.email !== 'string') ||
+      typeof payload.fullName !== 'string' ||
+      typeof payload.tokenVersion !== 'number'
     ) {
       return null;
     }
@@ -57,19 +73,83 @@ export async function verifySessionToken(
       userId: payload.userId,
       schoolId: payload.schoolId,
       role: payload.role as UserRole,
+      loginCode: payload.loginCode,
       email: payload.email,
       fullName: payload.fullName,
+      tokenVersion: payload.tokenVersion,
     };
   } catch {
     return null;
   }
 }
 
+function tokenVersionCacheKey(userId: string): string {
+  return `user:tv:${userId}`;
+}
+
+export async function invalidateUserTokenVersionCache(
+  userId: string
+): Promise<void> {
+  try {
+    if (redis.status === 'wait') {
+      await redis.connect();
+    }
+    if (redis.status === 'ready') {
+      await redis.del(tokenVersionCacheKey(userId));
+    }
+  } catch {
+    // Non-blocking
+  }
+}
+
+async function isSessionVersionValid(session: SessionPayload): Promise<boolean> {
+  const cacheKey = tokenVersionCacheKey(session.userId);
+  try {
+    if (redis.status === 'wait') {
+      await redis.connect();
+    }
+    if (redis.status === 'ready') {
+      const cached = await redis.get(cacheKey);
+      if (cached) {
+        const parsed = JSON.parse(cached) as { tv: number; active: boolean };
+        return parsed.active && parsed.tv === session.tokenVersion;
+      }
+    }
+  } catch {
+    // Fall back to DB check
+  }
+
+  const dbUser = await prisma.user.findUnique({
+    where: { id: session.userId },
+    select: { token_version: true, is_active: true },
+  });
+  if (!dbUser) return false;
+
+  try {
+    if (redis.status === 'ready') {
+      await redis.set(
+        cacheKey,
+        JSON.stringify({ tv: dbUser.token_version, active: dbUser.is_active }),
+        'EX',
+        30
+      );
+    }
+  } catch {
+    // Non-blocking
+  }
+
+  return dbUser.is_active && dbUser.token_version === session.tokenVersion;
+}
+
 export async function getSessionUser(): Promise<SessionPayload | null> {
   const cookieStore = await cookies();
   const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
   if (!token) return null;
-  return verifySessionToken(token);
+  const session = await verifySessionToken(token);
+  if (!session) return null;
+  const valid = await isSessionVersionValid(session);
+  if (!valid) return null;
+  return session;
 }
 
 export async function requireAuth(
@@ -100,4 +180,34 @@ export async function requireAuth(
   }
 
   return { user, errorResponse: null };
+}
+
+export async function getTeacherAssignedClassIds(
+  schoolId: string,
+  teacherUserId: string
+): Promise<string[]> {
+  const [homerooms, subjects] = await Promise.all([
+    prisma.class.findMany({
+      where: { school_id: schoolId, class_teacher_id: teacherUserId },
+      select: { id: true },
+    }),
+    prisma.subject.findMany({
+      where: { school_id: schoolId, teacher_id: teacherUserId },
+      select: { class_id: true },
+    }),
+  ]);
+  return Array.from(
+    new Set([...homerooms.map((c) => c.id), ...subjects.map((s) => s.class_id)])
+  );
+}
+
+export async function getParentLinkedStudentIds(
+  schoolId: string,
+  parentUserId: string
+): Promise<string[]> {
+  const links = await prisma.parentStudent.findMany({
+    where: { school_id: schoolId, parent_user_id: parentUserId },
+    select: { student_id: true },
+  });
+  return links.map((l) => l.student_id);
 }

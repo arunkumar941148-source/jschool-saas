@@ -107,12 +107,17 @@ function DashboardSkeleton() {
 
 export default function DashboardPage() {
   const router = useRouter();
-  const [userInfo, setUserInfo] = useState<{ fullName: string; role: string } | null>(null);
+  const [userInfo, setUserInfo] = useState<{
+    fullName: string;
+    role: string;
+    loginCode?: string;
+  } | null>(null);
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [noticeTitle, setNoticeTitle] = useState('');
   const [noticeBody, setNoticeBody] = useState('');
   const [postingNotice, setPostingNotice] = useState(false);
+  const [togglingFlag, setTogglingFlag] = useState<string | null>(null);
 
   async function loadDashboard() {
     try {
@@ -125,6 +130,10 @@ export default function DashboardPage() {
         return;
       }
       const me = await meRes.json();
+      if (me.user.role !== 'SCHOOL_OWNER' && me.user.role !== 'SUPER_ADMIN') {
+        router.push(me.homeRoute || '/login');
+        return;
+      }
       const dash = await dashRes.json();
       setUserInfo(me.user);
       setData(dash);
@@ -138,6 +147,25 @@ export default function DashboardPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  async function handleToggleFlag(
+    key: 'enableFeeAlerts' | 'enableOnlineFees' | 'enableTicketing',
+    current: boolean
+  ) {
+    setTogglingFlag(key);
+    try {
+      const res = await fetch('/api/school/settings', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ [key]: !current }),
+      });
+      if (res.ok) {
+        await loadDashboard();
+      }
+    } finally {
+      setTogglingFlag(null);
+    }
+  }
+
   async function handlePostNotice(e: React.FormEvent) {
     e.preventDefault();
     if (!noticeTitle.trim() || !noticeBody.trim()) return;
@@ -146,7 +174,11 @@ export default function DashboardPage() {
       const res = await fetch('/api/notices', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title: noticeTitle, body: noticeBody }),
+        body: JSON.stringify({
+          title: noticeTitle,
+          body: noticeBody,
+          category: 'EXECUTIVE',
+        }),
       });
       if (res.ok) {
         setNoticeTitle('');
@@ -168,6 +200,7 @@ export default function DashboardPage() {
       schoolCode={data.school.code}
       userName={userInfo?.fullName}
       userRole={userInfo?.role}
+      userLoginCode={userInfo?.loginCode}
     >
       {/* Top KPI Strip */}
       <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
@@ -401,6 +434,63 @@ export default function DashboardPage() {
           </div>
         </section>
       </div>
+
+      {/* School Owner Settings & Feature Flags */}
+      <section className="mt-6 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_2px_10px_-3px_rgba(15,23,42,0.06)]">
+        <div className="mb-3">
+          <h3 className="text-base font-bold text-slate-900">
+            School Feature Flags (Owner Only)
+          </h3>
+          <p className="text-xs text-slate-500">
+            Controls add-on visibility such as the Parent Fee Status tile.
+          </p>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-3">
+          {(
+            [
+              {
+                key: 'enableFeeAlerts' as const,
+                label: 'Fee Alerts',
+                enabled: data.school.enable_fee_alerts,
+              },
+              {
+                key: 'enableOnlineFees' as const,
+                label: 'Online Fees',
+                enabled: data.school.enable_online_fees,
+              },
+              {
+                key: 'enableTicketing' as const,
+                label: 'Ticketing Module',
+                enabled: data.school.enable_ticketing,
+              },
+            ] as const
+          ).map((flag) => (
+            <button
+              key={flag.key}
+              type="button"
+              disabled={togglingFlag === flag.key}
+              onClick={() => handleToggleFlag(flag.key, flag.enabled)}
+              data-testid={`flag-toggle-${flag.key}`}
+              className={`flex items-center justify-between rounded-xl border px-4 py-3 text-left text-sm font-semibold transition ${
+                flag.enabled
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                  : 'border-slate-200 bg-slate-50 text-slate-600'
+              }`}
+            >
+              <span>{flag.label}</span>
+              <span
+                className={`rounded-md px-2 py-0.5 text-[11px] font-bold ${
+                  flag.enabled
+                    ? 'bg-emerald-600 text-white'
+                    : 'bg-slate-200 text-slate-700'
+                }`}
+              >
+                {flag.enabled ? 'ON' : 'OFF'}
+              </span>
+            </button>
+          ))}
+        </div>
+      </section>
     </AppShell>
   );
 }

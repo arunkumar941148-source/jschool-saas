@@ -4,7 +4,11 @@ import { prisma } from '@/lib/prisma';
 import { calculateAttendancePercentage } from '@/lib/calculations';
 
 export async function GET() {
-  const { user, errorResponse } = await requireAuth();
+  const { user, errorResponse } = await requireAuth([
+    'SUPER_ADMIN',
+    'SCHOOL_OWNER',
+    'ADMIN_CLERK',
+  ]);
   if (errorResponse) return errorResponse;
 
   const schoolId = user.schoolId;
@@ -27,6 +31,7 @@ export async function GET() {
         id: true,
         name: true,
         code: true,
+        address: true,
         academic_year: true,
         enable_fee_alerts: true,
         enable_online_fees: true,

@@ -1,14 +1,12 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { AppShell } from '@/components/AppShell';
 import {
   Upload,
   Download,
   Search,
-  ExternalLink,
   CheckCircle2,
   AlertTriangle,
 } from 'lucide-react';
@@ -20,8 +18,11 @@ interface StudentItem {
   full_name: string;
   parent_name: string;
   parent_phone: string;
-  share_token: string;
   class: { id: string; name: string; section: string };
+  user?: { id: string; login_code: string; is_active: boolean } | null;
+  parent_links?: Array<{
+    parent: { id: string; login_code: string; full_name: string; is_active: boolean };
+  }>;
 }
 
 interface ClassItem {
@@ -30,11 +31,23 @@ interface ClassItem {
   section: string;
 }
 
+interface ImportCredential {
+  admissionNo: string;
+  studentName: string;
+  studentLoginCode: string;
+  studentPin: string;
+  parentLoginCode: string;
+  parentPin: string | null;
+  linkedExistingParent: boolean;
+}
+
 interface ImportResult {
   importedCount: number;
   failedCount: number;
   queued: boolean;
   errorsCsv: string | null;
+  warnings?: Array<{ admissionNo: string; message: string }>;
+  credentials?: ImportCredential[];
   errors: Array<{
     rowNumber: number;
     admissionNo: string;
@@ -46,7 +59,11 @@ interface ImportResult {
 export default function StudentsPage() {
   const router = useRouter();
   const [school, setSchool] = useState<{ name: string; code: string } | null>(null);
-  const [user, setUser] = useState<{ fullName: string; role: string } | null>(null);
+  const [user, setUser] = useState<{
+    fullName: string;
+    role: string;
+    loginCode?: string;
+  } | null>(null);
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [students, setStudents] = useState<StudentItem[]>([]);
   const [selectedClass, setSelectedClass] = useState('');
@@ -55,6 +72,11 @@ export default function StudentsPage() {
   const [uploading, setUploading] = useState(false);
   const [importResult, setImportResult] = useState<ImportResult | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
+
+  const canImport =
+    user?.role === 'SCHOOL_OWNER' ||
+    user?.role === 'ADMIN_CLERK' ||
+    user?.role === 'SUPER_ADMIN';
 
   async function loadInitial() {
     const [meRes, clsRes] = await Promise.all([
@@ -66,6 +88,10 @@ export default function StudentsPage() {
       return;
     }
     const me = await meRes.json();
+    if (me.user.role === 'PARENT' || me.user.role === 'STUDENT') {
+      router.push(me.homeRoute || '/login');
+      return;
+    }
     const cls = await clsRes.json();
     setSchool(me.school);
     setUser(me.user);
@@ -84,13 +110,25 @@ export default function StudentsPage() {
   }
 
   useEffect(() => {
-    loadInitial();
-    loadStudents();
+    let cancelled = false;
+    async function init() {
+      await Promise.resolve();
+      if (!cancelled) {
+        await Promise.all([loadInitial(), loadStudents('', '')]);
+      }
+    }
+    void init();
+    return () => {
+      cancelled = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
-    loadStudents(selectedClass, search);
+    const timer = setTimeout(() => {
+      void loadStudents(selectedClass, search);
+    }, 0);
+    return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedClass, search]);
 
@@ -126,8 +164,8 @@ export default function StudentsPage() {
   function downloadSampleCsv() {
     const csv =
       'Admission No,Roll No,Student Name,Class,Section,Parent Name,Parent Phone\n' +
-      'DEMO-CSV-001,31,Raghavendra Rao,Class 6,A,Srinivas Rao,9811122233\n' +
-      'DEMO-CSV-002,32,Meenakshi Iyer,Class 6,A,Sundar Iyer,9811122244\n';
+      'GSA-CSV-001,31,Raghavendra Rao,Class 6,A,Srinivas Rao,9811122233\n' +
+      'GSA-CSV-002,32,Meenakshi Rao,Class 6,A,Srinivas Rao,9811122233\n';
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -150,95 +188,144 @@ export default function StudentsPage() {
     URL.revokeObjectURL(url);
   }
 
+  function downloadCredentialsCsv() {
+    if (!importResult?.credentials?.length) return;
+    const header =
+      'Admission No,Student Name,Student Code,Student PIN,Parent Code,Parent PIN,Sibling Linked\n';
+    const rows = importResult.credentials
+      .map(
+        (c) =>
+          `${c.admissionNo},"${c.studentName}",${c.studentLoginCode},${c.studentPin},${c.parentLoginCode},${c.parentPin ?? 'EXISTING'},${c.linkedExistingParent ? 'YES' : 'NO'}`
+      )
+      .join('\n');
+    const blob = new Blob([header + rows], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'issued_login_credentials.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
   return (
     <AppShell
       schoolName={school?.name}
       schoolCode={school?.code}
       userName={user?.fullName}
       userRole={user?.role}
+      userLoginCode={user?.loginCode}
     >
       <div className="mb-6 flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <div>
           <h1 className="text-xl font-extrabold tracking-tight text-slate-900">
-            Student Directory & Bulk Import
+            Student Directory &amp; Bulk Import
           </h1>
           <p className="text-sm text-slate-500">
-            Upload CSV/Excel to onboard students and generate Parent Web-Links
+            Upload CSV/Excel to onboard students with unified login codes and sibling deduplication.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={downloadSampleCsv}
-          className="inline-flex min-h-[44px] items-center gap-1.5 self-start rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 shadow-xs transition hover:bg-slate-50 active:scale-[0.98]"
-        >
-          <Download className="h-4 w-4" />
-          Sample CSV Template
-        </button>
+        {canImport && (
+          <button
+            type="button"
+            onClick={downloadSampleCsv}
+            className="inline-flex min-h-[44px] items-center gap-1.5 self-start rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 shadow-xs transition hover:bg-slate-50 active:scale-[0.98]"
+          >
+            <Download className="h-4 w-4" />
+            Sample CSV Template
+          </button>
+        )}
       </div>
 
-      {/* CSV Upload Card */}
-      <section className="mb-6 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_2px_10px_-3px_rgba(15,23,42,0.06)]">
-        <form
-          onSubmit={handleImport}
-          className="flex flex-col gap-3 sm:flex-row sm:items-center"
-        >
-          <input
-            type="file"
-            accept=".csv,.xlsx,.xls"
-            data-testid="csv-file-input"
-            onChange={(e) => setFile(e.target.files?.[0] || null)}
-            className="min-h-[44px] flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700 file:mr-3 file:rounded-lg file:border-0 file:bg-orange-100 file:px-3 file:py-1.5 file:text-xs file:font-bold file:text-orange-700"
-          />
-          <button
-            type="submit"
-            disabled={!file || uploading}
-            data-testid="csv-upload-submit"
-            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-orange-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-orange-700 active:scale-[0.98] disabled:opacity-50"
+      {/* CSV Upload Card (Owner / Clerk / Super Admin only) */}
+      {canImport && (
+        <section className="mb-6 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_2px_10px_-3px_rgba(15,23,42,0.06)]">
+          <form
+            onSubmit={handleImport}
+            className="flex flex-col gap-3 sm:flex-row sm:items-center"
           >
-            <Upload className="h-4 w-4" />
-            {uploading ? 'Importing...' : 'Upload & Import'}
-          </button>
-        </form>
+            <input
+              type="file"
+              accept=".csv,.xlsx,.xls"
+              data-testid="csv-file-input"
+              onChange={(e) => setFile(e.target.files?.[0] || null)}
+              className="min-h-[44px] flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700 file:mr-3 file:rounded-lg file:border-0 file:bg-orange-100 file:px-3 file:py-1.5 file:text-xs file:font-bold file:text-orange-700"
+            />
+            <button
+              type="submit"
+              disabled={!file || uploading}
+              data-testid="csv-upload-submit"
+              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-orange-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-orange-700 active:scale-[0.98] disabled:opacity-50"
+            >
+              <Upload className="h-4 w-4" />
+              {uploading ? 'Importing...' : 'Upload & Import'}
+            </button>
+          </form>
 
-        {importError && (
-          <div className="mt-3 rounded-xl border border-red-200 bg-red-50 p-3 text-sm font-medium text-red-700">
-            {importError}
-          </div>
-        )}
+          {importError && (
+            <div className="mt-3 rounded-xl border border-red-200 bg-red-50 p-3 text-sm font-medium text-red-700">
+              {importError}
+            </div>
+          )}
 
-        {importResult && (
-          <div
-            data-testid="import-summary"
-            className="mt-4 rounded-xl border border-slate-200 bg-slate-50/80 p-4"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-4 text-sm font-bold">
-                <span className="flex items-center gap-1.5 text-emerald-700">
-                  <CheckCircle2 className="h-4 w-4" />
-                  {importResult.importedCount} Imported
-                  {importResult.queued ? ' (Queued)' : ''}
-                </span>
-                <span className="flex items-center gap-1.5 text-amber-700">
-                  <AlertTriangle className="h-4 w-4" />
-                  {importResult.failedCount} Failed
-                </span>
+          {importResult && (
+            <div
+              data-testid="import-summary"
+              className="mt-4 space-y-3 rounded-xl border border-slate-200 bg-slate-50/80 p-4"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-4 text-sm font-bold">
+                  <span className="flex items-center gap-1.5 text-emerald-700">
+                    <CheckCircle2 className="h-4 w-4" />
+                    {importResult.importedCount} Imported
+                    {importResult.queued ? ' (Queued)' : ''}
+                  </span>
+                  <span className="flex items-center gap-1.5 text-amber-700">
+                    <AlertTriangle className="h-4 w-4" />
+                    {importResult.failedCount} Failed
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  {importResult.credentials &&
+                    importResult.credentials.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={downloadCredentialsCsv}
+                        data-testid="download-credentials-csv"
+                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-1.5 text-xs font-bold text-emerald-800 transition hover:bg-emerald-100"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        Download Issued PINs (One-Time)
+                      </button>
+                    )}
+
+                  {importResult.errorsCsv && (
+                    <button
+                      type="button"
+                      onClick={downloadErrorCsv}
+                      data-testid="download-error-csv"
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-3.5 py-1.5 text-xs font-bold text-red-700 transition hover:bg-red-100"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      Download Error CSV
+                    </button>
+                  )}
+                </div>
               </div>
 
-              {importResult.errorsCsv && (
-                <button
-                  type="button"
-                  onClick={downloadErrorCsv}
-                  data-testid="download-error-csv"
-                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-3.5 py-1.5 text-xs font-bold text-red-700 transition hover:bg-red-100"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  Download Error CSV
-                </button>
+              {importResult.warnings && importResult.warnings.length > 0 && (
+                <div className="rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-800">
+                  {importResult.warnings.map((w, i) => (
+                    <p key={i}>
+                      <strong>{w.admissionNo}:</strong> {w.message}
+                    </p>
+                  ))}
+                </div>
               )}
             </div>
-          </div>
-        )}
-      </section>
+          )}
+        </section>
+      )}
 
       {/* Filters */}
       <div className="mb-4 flex flex-col gap-3 sm:flex-row">
@@ -279,44 +366,54 @@ export default function StudentsPage() {
                 <th className="px-4 py-3.5">Student</th>
                 <th className="px-4 py-3.5">Class</th>
                 <th className="px-4 py-3.5">Parent</th>
-                <th className="px-4 py-3.5 text-right">Parent Link</th>
+                <th className="px-4 py-3.5 text-right">Login Codes</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {students.map((st) => (
-                <tr key={st.id} className="transition hover:bg-slate-50/80">
-                  <td className="px-4 py-3 font-semibold text-slate-700">
-                    {st.roll_no}
-                  </td>
-                  <td className="px-4 py-3 font-mono text-xs text-slate-600">
-                    {st.admission_no}
-                  </td>
-                  <td className="px-4 py-3 font-bold text-slate-900">
-                    {st.full_name}
-                  </td>
-                  <td className="px-4 py-3 font-medium text-slate-600">
-                    {st.class.name}-{st.class.section}
-                  </td>
-                  <td className="px-4 py-3 text-slate-600">
-                    <div className="font-medium text-slate-800">
-                      {st.parent_name}
-                    </div>
-                    <div className="text-xs text-slate-400">
-                      {st.parent_phone}
-                    </div>
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    <Link
-                      href={`/p/${st.share_token}`}
-                      target="_blank"
-                      className="inline-flex min-h-[36px] items-center gap-1 rounded-xl bg-orange-50 px-3 py-1.5 text-xs font-bold text-orange-700 transition hover:bg-orange-100"
-                    >
-                      Open
-                      <ExternalLink className="h-3 w-3" />
-                    </Link>
-                  </td>
-                </tr>
-              ))}
+              {students.map((st) => {
+                const parentCode = st.parent_links?.[0]?.parent.login_code;
+                return (
+                  <tr key={st.id} className="transition hover:bg-slate-50/80">
+                    <td className="px-4 py-3 font-semibold text-slate-700">
+                      {st.roll_no}
+                    </td>
+                    <td className="px-4 py-3 font-mono text-xs text-slate-600">
+                      {st.admission_no}
+                    </td>
+                    <td className="px-4 py-3 font-bold text-slate-900">
+                      {st.full_name}
+                    </td>
+                    <td className="px-4 py-3 font-medium text-slate-600">
+                      {st.class.name}-{st.class.section}
+                    </td>
+                    <td className="px-4 py-3 text-slate-600">
+                      <div className="font-medium text-slate-800">
+                        {st.parent_name}
+                      </div>
+                      <div className="text-xs text-slate-400">
+                        {st.parent_phone}
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <div className="flex flex-col items-end gap-1">
+                        {st.user?.login_code && (
+                          <span className="rounded bg-emerald-50 px-2 py-0.5 font-mono text-[11px] font-bold text-emerald-700">
+                            S: {st.user.login_code}
+                          </span>
+                        )}
+                        {parentCode && (
+                          <span className="rounded bg-blue-50 px-2 py-0.5 font-mono text-[11px] font-bold text-blue-700">
+                            P: {parentCode}
+                          </span>
+                        )}
+                        {!st.user?.login_code && !parentCode && (
+                          <span className="text-xs text-slate-400">—</span>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
               {students.length === 0 && (
                 <tr>
                   <td
