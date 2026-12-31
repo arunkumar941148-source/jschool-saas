@@ -2,7 +2,7 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname } from 'next/navigation';
 import {
   LayoutDashboard,
   Users,
@@ -83,13 +83,14 @@ export function AppShell({
   children,
 }: AppShellProps) {
   const pathname = usePathname();
-  const router = useRouter();
   const navItems = getNavItemsForRole(userRole);
   const homeHref = getHomeHref(userRole);
 
   async function handleLogout() {
     await fetch('/api/auth/logout', { method: 'POST' });
-    router.push('/login');
+    // Full reload clears Next.js 16 cached client state between role sessions
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+    window.location.assign('/login');
   }
 
   return (

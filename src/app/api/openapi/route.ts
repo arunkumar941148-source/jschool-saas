@@ -95,6 +95,36 @@ const openApiSpec = {
         responses: { '200': { description: 'OK' }, '403': { description: 'Forbidden' } },
       },
     },
+    '/api/dashboard/annual-summary': {
+      get: {
+        tags: ['Dashboard'],
+        summary: 'Principal Control Room Today & YTD attendance, class breakdown, and low-attendance alerts',
+        security: [{ cookieAuth: [] }],
+        responses: { '200': { description: 'OK' }, '403': { description: 'Forbidden' } },
+      },
+    },
+    '/api/staff-attendance': {
+      get: {
+        tags: ['Staff'],
+        summary: 'Fetch daily staff attendance sheet (OWNER/SUPER_ADMIN/CLERK)',
+        security: [{ cookieAuth: [] }],
+        responses: { '200': { description: 'OK' }, '403': { description: 'Forbidden' } },
+      },
+      post: {
+        tags: ['Staff'],
+        summary: 'Upsert daily staff attendance (CLERK/OWNER/SUPER_ADMIN)',
+        security: [{ cookieAuth: [] }],
+        responses: { '200': { description: 'OK' }, '403': { description: 'Forbidden' } },
+      },
+    },
+    '/api/students/{id}/profile': {
+      get: {
+        tags: ['Students'],
+        summary: 'Read-only Student 360 profile with parent details, YTD attendance, and marksheets',
+        security: [{ cookieAuth: [] }],
+        responses: { '200': { description: 'OK' }, '403': { description: 'Forbidden' }, '404': { description: 'Not found' } },
+      },
+    },
     '/api/clerk/directory': {
       get: {
         tags: ['Clerk'],

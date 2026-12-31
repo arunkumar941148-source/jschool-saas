@@ -13,7 +13,6 @@ import {
   LogOut,
   Users,
 } from 'lucide-react';
-import { useRouter } from 'next/navigation';
 
 export interface PortalPayload {
   school: {
@@ -158,13 +157,14 @@ export function PortalDashboard({
   selectedChildId,
   onSelectChild,
 }: PortalDashboardProps) {
-  const router = useRouter();
   const [showSubjects, setShowSubjects] = useState(true);
   const isParent = variant === 'parent';
 
   async function handleLogout() {
     await fetch('/api/auth/logout', { method: 'POST' });
-    router.push('/login');
+    // Full reload clears Next.js 16 cached client state between role sessions
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+    window.location.assign('/login');
   }
 
   return (

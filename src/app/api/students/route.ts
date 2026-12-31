@@ -26,6 +26,9 @@ export async function GET(req: NextRequest) {
     }
   }
 
+  const rollNoCandidate =
+    search && /^\d+$/.test(search) ? Number(search) : null;
+
   const students = await prisma.student.findMany({
     where: {
       school_id: user.schoolId,
@@ -41,6 +44,9 @@ export async function GET(req: NextRequest) {
               { full_name: { contains: search, mode: 'insensitive' } },
               { admission_no: { contains: search, mode: 'insensitive' } },
               { parent_name: { contains: search, mode: 'insensitive' } },
+              ...(rollNoCandidate !== null && Number.isSafeInteger(rollNoCandidate)
+                ? [{ roll_no: rollNoCandidate }]
+                : []),
             ],
           }
         : {}),

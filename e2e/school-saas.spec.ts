@@ -22,13 +22,14 @@ test.describe('JSchool SaaS v2.2 E2E Suite', () => {
     ];
 
     for (const acc of accounts) {
-      await page.goto('/login');
+      await page.goto('/login', { waitUntil: 'networkidle' });
       await expect(page.getByTestId('login-code-legend')).toBeVisible();
       await page.getByTestId('login-code-input').fill(acc.code);
       await page.getByTestId('login-password-input').fill(acc.secret);
       await page.getByTestId('login-submit').click();
       await expect(page).toHaveURL(acc.url);
-      await page.getByTestId('logout-btn').click();
+      await page.waitForLoadState('networkidle');
+      await page.locator('[data-testid="logout-btn"]:visible').first().click();
       await expect(page).toHaveURL(/\/login/);
     }
   });
@@ -350,5 +351,201 @@ test.describe('JSchool SaaS v2.2 E2E Suite', () => {
     // Legacy share link disabled by default (404)
     const legacyRes = await request.get('/api/parent/demo-student-aarav-01');
     expect(legacyRes.status()).toBe(404);
+  });
+
+  test('10. SCHOOL_OWNER sees YTD Student/Teacher KPIs, <75% alerts, class summary, and Staff Directory', async ({
+    page,
+  }) => {
+    await page.goto('/login');
+    await page.getByTestId('login-code-input').fill('GSAO01');
+    await page.getByTestId('login-password-input').fill('Demo@1234');
+    await page.getByTestId('login-submit').click();
+    await expect(page).toHaveURL(/\/dashboard/);
+
+    await expect(page.getByTestId('kpi-student-attendance')).toContainText('YTD');
+    await expect(page.getByTestId('kpi-teacher-attendance')).toContainText('YTD');
+    await expect(page.getByTestId('low-attendance-alerts')).toContainText(
+      'Vikram Kulkarni'
+    );
+    await expect(page.getByTestId('low-attendance-alerts')).toContainText(
+      'Class 6 - A'
+    );
+    await expect(page.getByTestId('class-ytd-summary')).toContainText(
+      'Class 6 - A'
+    );
+    await expect(page.getByTestId('staff-directory-panel')).toContainText(
+      'Priya Deshmukh'
+    );
+  });
+
+  test('11. SCHOOL_OWNER searches student and opens read-only Student 360 profile drawer', async ({
+    page,
+  }) => {
+    await page.goto('/login');
+    await page.getByTestId('login-code-input').fill('GSAO01');
+    await page.getByTestId('login-password-input').fill('Demo@1234');
+    await page.getByTestId('login-submit').click();
+    await expect(page).toHaveURL(/\/dashboard/);
+
+    await page.getByTestId('student-360-search').fill('GSA-6A-001');
+    await expect(page.getByTestId('student-360-results')).toContainText(
+      'GSA-6A-001'
+    );
+    await page.getByTestId('student-360-results').locator('button').first().click();
+
+    await expect(page.getByTestId('student-360-drawer')).toBeVisible();
+    await expect(page.getByTestId('student-360-parent')).toContainText(
+      'Rajesh Sharma'
+    );
+    await expect(
+      page.getByTestId('student-360-parent').locator('a[href^="tel:"]')
+    ).toBeVisible();
+    await expect(page.getByTestId('student-360-attendance')).toContainText('%');
+    await expect(page.getByTestId('student-360-exams')).toContainText(
+      'Mid-Term 2026-27'
+    );
+  });
+
+  test('12. ADMIN_CLERK marks teacher ABSENT on /clerk -> SCHOOL_OWNER sees update on /dashboard', async ({
+    page,
+  }) => {
+    await page.goto('/login');
+    await page.getByTestId('login-code-input').fill('GSAC01');
+    await page.getByTestId('login-password-input').fill('Demo@1234');
+    await page.getByTestId('login-submit').click();
+    await expect(page).toHaveURL(/\/clerk/);
+
+    const toggle = page.getByTestId('staff-att-toggle-GSAT01');
+    await expect(toggle).toBeVisible();
+    // Cycle until ABSENT (handles re-runs cleanly)
+    for (let i = 0; i < 3; i++) {
+      if ((await toggle.innerText()).includes('ABSENT')) break;
+      await toggle.click();
+    }
+    await expect(toggle).toContainText('ABSENT');
+
+    await page.getByTestId('save-staff-attendance-btn').click();
+    await expect(
+      page.getByTestId('staff-attendance-saved-banner')
+    ).toBeVisible();
+
+    await page.getByTestId('logout-btn').click();
+    await expect(page).toHaveURL(/\/login/);
+    await page.waitForLoadState('networkidle');
+    await page.getByTestId('login-code-input').fill('GSAO01');
+    await page.getByTestId('login-password-input').fill('Demo@1234');
+    await expect(page.getByTestId('login-code-input')).toHaveValue('GSAO01');
+    await page.getByTestId('login-submit').click();
+    await expect(page).toHaveURL(/\/dashboard/);
+
+    await expect(page.getByTestId('kpi-teacher-attendance')).toContainText('1A');
+
+    // Restore GSAT01 back to PRESENT for clean repeatable runs
+    await page.getByTestId('logout-btn').click();
+    await expect(page).toHaveURL(/\/login/);
+    await page.waitForLoadState('networkidle');
+    await page.getByTestId('login-code-input').fill('GSAC01');
+    await page.getByTestId('login-password-input').fill('Demo@1234');
+    await expect(page.getByTestId('login-code-input')).toHaveValue('GSAC01');
+    await page.getByTestId('login-submit').click();
+    await expect(page).toHaveURL(/\/clerk/);
+    const restoreToggle = page.getByTestId('staff-att-toggle-GSAT01');
+    await expect(restoreToggle).toBeVisible();
+    for (let i = 0; i < 3; i++) {
+      if ((await restoreToggle.innerText()).includes('PRESENT')) break;
+      await restoreToggle.click();
+    }
+    await page.getByTestId('save-staff-attendance-btn').click();
+    await expect(
+      page.getByTestId('staff-attendance-saved-banner')
+    ).toBeVisible();
+  });
+
+  test('13. RBAC & tenant isolation on annual-summary, staff-attendance, and student profile', async ({
+    playwright,
+  }) => {
+    const clerkCtx = await playwright.request.newContext({
+      baseURL: 'http://localhost:3000',
+    });
+    const teacherCtx = await playwright.request.newContext({
+      baseURL: 'http://localhost:3000',
+    });
+    const ownerACtx = await playwright.request.newContext({
+      baseURL: 'http://localhost:3000',
+    });
+    const ownerBCtx = await playwright.request.newContext({
+      baseURL: 'http://localhost:3000',
+    });
+
+    await clerkCtx.post('/api/auth/login', {
+      data: { loginCode: 'GSAC01', password: 'Demo@1234' },
+    });
+    await teacherCtx.post('/api/auth/login', {
+      data: { loginCode: 'GSAT01', password: 'Demo@1234' },
+    });
+    await ownerACtx.post('/api/auth/login', {
+      data: { loginCode: 'GSAO01', password: 'Demo@1234' },
+    });
+    await ownerBCtx.post('/api/auth/login', {
+      data: { loginCode: 'SPR02O01', password: 'Demo@1234' },
+    });
+
+    // Clerk cannot access owner-only annual-summary or school settings
+    expect(
+      (await clerkCtx.get('/api/dashboard/annual-summary')).status()
+    ).toBe(403);
+    expect(
+      (
+        await clerkCtx.patch('/api/school/settings', {
+          data: { enableFeeAlerts: false },
+        })
+      ).status()
+    ).toBe(403);
+
+    // Teacher cannot access or mark staff attendance
+    expect((await teacherCtx.get('/api/staff-attendance')).status()).toBe(403);
+    expect(
+      (
+        await teacherCtx.post('/api/staff-attendance', {
+          data: {
+            date: '2026-12-31',
+            entries: [
+              {
+                userId: '11111111-1111-4111-8111-111111111111',
+                status: 'PRESENT',
+              },
+            ],
+          },
+        })
+      ).status()
+    ).toBe(403);
+
+    // Tenant isolation: SPR02 owner cannot fetch GSA student 360 profile
+    const gsaStudents = await (await ownerACtx.get('/api/students')).json();
+    const gsaStudentId = gsaStudents.students[0].id;
+    expect(
+      (await ownerBCtx.get(`/api/students/${gsaStudentId}/profile`)).status()
+    ).toBe(404);
+
+    // Tenant isolation: SPR02 owner cannot mark GSA teacher attendance
+    const gsaStaff = await (await ownerACtx.get('/api/staff')).json();
+    const gsaTeacherId = gsaStaff.staff.find(
+      (s: { login_code: string }) => s.login_code === 'GSAT01'
+    ).id;
+    expect(
+      (
+        await ownerBCtx.post('/api/staff-attendance', {
+          data: {
+            date: '2026-12-31',
+            entries: [{ userId: gsaTeacherId, status: 'ABSENT' }],
+          },
+        })
+      ).status()
+    ).toBe(403);
+
+    await clerkCtx.dispose();
+    await teacherCtx.dispose();
+    await ownerACtx.dispose();
+    await ownerBCtx.dispose();
   });
 });
