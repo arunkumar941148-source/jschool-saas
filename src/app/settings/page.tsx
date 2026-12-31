@@ -92,6 +92,7 @@ export default function SettingsPage() {
       userName={user?.fullName}
       userRole={user?.role}
       userLoginCode={user?.loginCode}
+      enableTicketing={school?.enable_ticketing}
     >
       <div className="mb-6">
         <p className="text-[11px] font-bold uppercase tracking-wider text-orange-600">

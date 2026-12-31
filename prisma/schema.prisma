@@ -46,6 +46,20 @@ enum PraiseRecipientType {
   TEACHER
 }
 
+enum RequestStatus {
+  OPEN
+  IN_REVIEW
+  RESOLVED
+}
+
+enum RequestCategory {
+  LEAVE
+  COMPLAINT
+  SUGGESTION
+  DOCUMENT_REQUEST
+  OTHER
+}
+
 model School {
   id                  String   @id @default(uuid()) @db.Uuid
   name                String
@@ -72,6 +86,7 @@ model School {
   pin_reset_audits    PinResetAudit[]
   staff_attendances   StaffAttendance[]
   praises             Praise[]
+  school_requests     SchoolRequest[]
 
   @@map("schools")
 }
@@ -109,6 +124,8 @@ model User {
   pin_resets_actor         PinResetAudit[]   @relation("PinResetActor")
   praises_received         Praise[]          @relation("PraiseRecipientUser")
   praises_given            Praise[]          @relation("PraiseGivenBy")
+  requests_raised          SchoolRequest[]   @relation("RequestRaisedBy")
+  requests_resolved        SchoolRequest[]   @relation("RequestResolvedBy")
 
   @@index([school_id, role])
   @@map("users")
@@ -162,6 +179,7 @@ model Student {
   marks            Mark[]
   targeted_notices Notice[]        @relation("NoticeTargetStudent")
   praises_received Praise[]        @relation("PraiseRecipientStudent")
+  school_requests  SchoolRequest[]
 
   @@unique([school_id, admission_no])
   @@index([school_id, class_id])
@@ -262,6 +280,7 @@ model Notice {
   target_user_id    String?        @db.Uuid
   created_by        String?        @db.Uuid
   published_at      DateTime       @default(now())
+  updated_at        DateTime       @default(now()) @updatedAt
 
   school         School   @relation(fields: [school_id], references: [id], onDelete: Cascade)
   target_class   Class?   @relation(fields: [target_class_id], references: [id], onDelete: SetNull)
@@ -358,4 +377,30 @@ model Praise {
   @@index([school_id, student_id])
   @@index([school_id, user_id])
   @@map("praises")
+}
+
+model SchoolRequest {
+  id             String          @id @default(uuid()) @db.Uuid
+  school_id      String          @db.Uuid
+  raised_by_id   String          @db.Uuid
+  raised_by_role String
+  student_id     String?         @db.Uuid
+  category       RequestCategory @default(COMPLAINT)
+  subject        String
+  description    String          @db.Text
+  status         RequestStatus   @default(OPEN)
+  reply_note     String?         @db.Text
+  resolved_by    String?         @db.Uuid
+  resolved_at    DateTime?
+  created_at     DateTime        @default(now())
+  updated_at     DateTime        @updatedAt
+
+  school    School   @relation(fields: [school_id], references: [id], onDelete: Cascade)
+  raised_by User     @relation("RequestRaisedBy", fields: [raised_by_id], references: [id], onDelete: Cascade)
+  resolver  User?    @relation("RequestResolvedBy", fields: [resolved_by], references: [id], onDelete: SetNull)
+  student   Student? @relation(fields: [student_id], references: [id], onDelete: SetNull)
+
+  @@index([school_id, status])
+  @@index([school_id, raised_by_id])
+  @@map("school_requests")
 }

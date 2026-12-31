@@ -4,7 +4,8 @@ import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { AppShell } from '@/components/AppShell';
 import { DeleteNoticeModal } from '@/components/DeleteNoticeModal';
-import { Megaphone, Plus, Bell, Trash2 } from 'lucide-react';
+import { EditNoticeModal, EditableNotice } from '@/components/EditNoticeModal';
+import { Megaphone, Plus, Bell, Trash2, Pencil } from 'lucide-react';
 
 type Priority = 'INFO' | 'IMPORTANT' | 'URGENT';
 type Audience =
@@ -37,10 +38,19 @@ interface NoticeItem {
   priority: Priority;
   audience: Audience;
   category: string;
+  target_class_id?: string | null;
+  target_student_id?: string | null;
+  target_user_id?: string | null;
   published_at: string;
+  updated_at?: string;
   target_class?: { name: string; section: string } | null;
   target_student?: { full_name: string; admission_no: string } | null;
   target_user?: { full_name: string; login_code: string } | null;
+}
+
+function isNoticeEdited(publishedAt: string, updatedAt?: string): boolean {
+  if (!updatedAt) return false;
+  return new Date(updatedAt).getTime() - new Date(publishedAt).getTime() > 1000;
 }
 
 function priorityStyle(priority: string): string {
@@ -61,7 +71,11 @@ function priorityBadge(priority: string): string {
 
 export default function NoticesPage() {
   const router = useRouter();
-  const [school, setSchool] = useState<{ name: string; code: string } | null>(null);
+  const [school, setSchool] = useState<{
+    name: string;
+    code: string;
+    enable_ticketing?: boolean;
+  } | null>(null);
   const [user, setUser] = useState<{
     fullName: string;
     role: string;
@@ -83,6 +97,7 @@ export default function NoticesPage() {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; title: string } | null>(null);
+  const [editTarget, setEditTarget] = useState<EditableNotice | null>(null);
   const [deleting, setDeleting] = useState(false);
 
   const canDeleteNotice =
@@ -210,6 +225,7 @@ export default function NoticesPage() {
       userName={user?.fullName}
       userRole={user?.role}
       userLoginCode={user?.loginCode}
+      enableTicketing={school?.enable_ticketing}
     >
       <div className="mb-6">
         <p className="text-[11px] font-bold uppercase tracking-wider text-orange-600">
@@ -415,9 +431,19 @@ export default function NoticesPage() {
                 )}`}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-sm font-extrabold text-slate-900">
-                    {n.title}
-                  </h3>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-sm font-extrabold text-slate-900">
+                      {n.title}
+                    </h3>
+                    {isNoticeEdited(n.published_at, n.updated_at) && (
+                      <span
+                        data-testid="notice-edited-badge"
+                        className="rounded-md bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800"
+                      >
+                        Edited{n.updated_at ? ` · ${n.updated_at.slice(0, 16).replace('T', ' ')}` : ''}
+                      </span>
+                    )}
+                  </div>
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span
                       className={`rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${priorityBadge(
@@ -430,17 +456,28 @@ export default function NoticesPage() {
                       {n.audience.replace(/_/g, ' ')}
                     </span>
                     {canDeleteNotice && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setDeleteTarget({ id: n.id, title: n.title })
-                        }
-                        data-testid="delete-notice-btn"
-                        aria-label={`Delete notice ${n.title}`}
-                        className="ml-1 flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 transition hover:bg-red-50 hover:text-red-600"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setEditTarget(n)}
+                          data-testid="edit-notice-btn"
+                          aria-label={`Edit notice ${n.title}`}
+                          className="ml-1 flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 transition-colors duration-150 hover:bg-orange-50 hover:text-orange-600 active:scale-95"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDeleteTarget({ id: n.id, title: n.title })
+                          }
+                          data-testid="delete-notice-btn"
+                          aria-label={`Delete notice ${n.title}`}
+                          className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 transition-colors duration-150 hover:bg-red-50 hover:text-red-600 active:scale-95"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </>
                     )}
                   </div>
                 </div>
@@ -471,6 +508,16 @@ export default function NoticesPage() {
           )}
         </section>
       </div>
+
+      <EditNoticeModal
+        key={editTarget?.id ?? 'closed'}
+        notice={editTarget}
+        onClose={() => setEditTarget(null)}
+        onSaved={() => {
+          setSuccess('Notice updated.');
+          void loadAll();
+        }}
+      />
 
       <DeleteNoticeModal
         open={Boolean(deleteTarget)}

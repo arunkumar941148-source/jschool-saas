@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { LogoutConfirmModal } from '@/components/LogoutConfirmModal';
+import { RaiseRequestPanel } from '@/components/RaiseRequestPanel';
 import {
   GraduationCap,
   CalendarCheck,
@@ -77,6 +78,7 @@ export interface PortalPayload {
     priority?: string;
     audience?: string;
     published_at: string;
+    updated_at?: string;
   }>;
   praises?: Array<{
     id: string;
@@ -493,6 +495,11 @@ export function PortalDashboard({
               {data.notices.map((n) => {
                 const isUrgent = n.priority === 'URGENT';
                 const isImportant = n.priority === 'IMPORTANT';
+                const isEdited =
+                  n.updated_at &&
+                  new Date(n.updated_at).getTime() -
+                    new Date(n.published_at).getTime() >
+                    1000;
                 return (
                   <div
                     key={n.id}
@@ -505,7 +512,17 @@ export function PortalDashboard({
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <p className="text-xs font-bold text-slate-900">{n.title}</p>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <p className="text-xs font-bold text-slate-900">{n.title}</p>
+                        {isEdited && (
+                          <span
+                            data-testid="notice-edited-badge"
+                            className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800"
+                          >
+                            Edited
+                          </span>
+                        )}
+                      </div>
                       <div className="flex shrink-0 items-center gap-1">
                         {n.priority && (
                           <span
@@ -531,6 +548,9 @@ export function PortalDashboard({
             </div>
           )}
         </div>
+
+        {/* Requests / Complaints Submission & Tracking */}
+        <RaiseRequestPanel studentId={data.student.id} />
 
         {/* Fee Status Tile — PARENT ONLY and ONLY when feature flag is enabled */}
         {isParent && data.feeStatus?.enabled && (

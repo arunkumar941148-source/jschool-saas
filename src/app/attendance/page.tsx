@@ -3,6 +3,7 @@
 import React, { useEffect, useState, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { AppShell } from '@/components/AppShell';
+import { RaiseRequestPanel } from '@/components/RaiseRequestPanel';
 import { Check, X, Clock, Save, Sparkles, ShieldAlert, Lock } from 'lucide-react';
 
 type AttendanceStatus = 'PRESENT' | 'ABSENT' | 'LEAVE';
@@ -254,6 +255,13 @@ function AttendanceContent() {
             ))}
           </div>
         </section>
+      )}
+
+      {/* Teacher Raise Request / Complaint Panel */}
+      {user?.role === 'TEACHER' && (
+        <div className="mb-4">
+          <RaiseRequestPanel />
+        </div>
       )}
 
       {user?.role === 'ADMIN_CLERK' && (

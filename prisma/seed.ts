@@ -5,6 +5,8 @@ import {
   NoticeCategory,
   NoticePriority,
   PraiseRecipientType,
+  RequestCategory,
+  RequestStatus,
   UserRole,
 } from '@prisma/client';
 import bcrypt from 'bcryptjs';
@@ -68,6 +70,7 @@ async function main() {
     update: {
       name: 'Gyan Sthali Academy',
       enable_fee_alerts: true,
+      enable_ticketing: true,
     },
     create: {
       name: 'Gyan Sthali Academy',
@@ -76,7 +79,7 @@ async function main() {
       academic_year: '2026-27',
       enable_fee_alerts: true,
       enable_online_fees: false,
-      enable_ticketing: false,
+      enable_ticketing: true,
     },
   });
 
@@ -589,6 +592,46 @@ async function main() {
         message:
           'Thank you for consistently completing attendance on time and mentoring Class 6-A.',
         given_by: owner.id,
+      },
+    });
+  }
+
+  // 8d. Sample Requests / Complaints for /requests inbox (enable_ticketing = true)
+  const existingRequestsCount = await prisma.schoolRequest.count({
+    where: { school_id: gsaSchool.id },
+  });
+  if (existingRequestsCount === 0) {
+    const parentUser = await prisma.user.findUnique({
+      where: { login_code: 'GSAP01' },
+      select: { id: true },
+    });
+    const firstStudent = allStudents.find((s) => s.admissionNo === 'GSA-6A-001');
+    if (parentUser && firstStudent) {
+      await prisma.schoolRequest.create({
+        data: {
+          school_id: gsaSchool.id,
+          raised_by_id: parentUser.id,
+          raised_by_role: UserRole.PARENT,
+          student_id: firstStudent.id,
+          category: RequestCategory.DOCUMENT_REQUEST,
+          subject: 'Bonafide Certificate Request',
+          description:
+            'Kindly issue a bonafide student certificate for Aarav Sharma for scholarship verification.',
+          status: RequestStatus.OPEN,
+        },
+      });
+    }
+    await prisma.schoolRequest.create({
+      data: {
+        school_id: gsaSchool.id,
+        raised_by_id: teacher1.id,
+        raised_by_role: UserRole.TEACHER,
+        category: RequestCategory.LEAVE,
+        subject: 'Half-Day Leave Request (Friday)',
+        description:
+          'Requesting half-day leave on Friday afternoon for a family medical appointment. Substitute teacher arranged.',
+        status: RequestStatus.IN_REVIEW,
+        reply_note: 'Reviewing substitute timetable for Class 6-A.',
       },
     });
   }

@@ -1116,4 +1116,182 @@ test.describe('JSchool SaaS v2.2 E2E Suite', () => {
     await page.getByTestId('praise-send-btn').click();
     await expect(page.getByTestId('staff-praise-success')).toContainText('Praise sent to Priya Deshmukh');
   });
+
+  test('23. Edit Notice (PATCH /api/notices/[id]): modal pre-fill, Edited badge, RBAC 403, tenant 404', async ({
+    page,
+    playwright,
+  }) => {
+    const ownerCtx = await playwright.request.newContext({ baseURL: 'http://localhost:3000' });
+    const clerkCtx = await playwright.request.newContext({ baseURL: 'http://localhost:3000' });
+    const teacherCtx = await playwright.request.newContext({ baseURL: 'http://localhost:3000' });
+    const ownerBCtx = await playwright.request.newContext({ baseURL: 'http://localhost:3000' });
+
+    await ownerCtx.post('/api/auth/login', { data: { loginCode: 'GSAO01', password: 'Demo@1234' } });
+    await clerkCtx.post('/api/auth/login', { data: { loginCode: 'GSAC01', password: 'Demo@1234' } });
+    await teacherCtx.post('/api/auth/login', { data: { loginCode: 'GSAT01', password: 'Demo@1234' } });
+    await ownerBCtx.post('/api/auth/login', { data: { loginCode: 'SPR02O01', password: 'Demo@1234' } });
+
+    const stamp = Date.now();
+    const createRes = await ownerCtx.post('/api/notices', {
+      data: {
+        title: `E2E Edit Original ${stamp}`,
+        body: 'Original body text',
+        priority: 'INFO',
+        audience: 'ALL_SCHOOL',
+      },
+    });
+    expect(createRes.status()).toBe(201);
+    const { notice } = await createRes.json();
+
+    // RBAC 403 and tenant 404 checks
+    expect(
+      (await clerkCtx.patch(`/api/notices/${notice.id}`, { data: { title: 'Blocked' } })).status()
+    ).toBe(403);
+    expect(
+      (await teacherCtx.patch(`/api/notices/${notice.id}`, { data: { title: 'Blocked' } })).status()
+    ).toBe(403);
+    expect(
+      (await ownerBCtx.patch(`/api/notices/${notice.id}`, { data: { title: 'Cross tenant' } })).status()
+    ).toBe(404);
+
+    // Wait >1s so updated_at is distinctly newer than published_at
+    await page.waitForTimeout(1200);
+
+    await page.goto('/login');
+    await page.getByTestId('login-code-input').fill('GSAO01');
+    await page.getByTestId('login-password-input').fill('Demo@1234');
+    await page.getByTestId('login-submit').click();
+    await expect(page).toHaveURL(/\/dashboard/);
+
+    const dashCard = page.getByTestId(`dashboard-notice-${notice.id}`);
+    await expect(dashCard).toBeVisible();
+    await dashCard.getByTestId('edit-notice-btn').click();
+    await expect(page.getByTestId('edit-notice-modal')).toBeVisible();
+    await page.getByTestId('edit-notice-title-input').fill(`E2E Edited Title ${stamp}`);
+    await page.getByTestId('edit-notice-priority-select').selectOption('IMPORTANT');
+    await page.getByTestId('edit-notice-save-btn').click();
+
+    await expect(page.getByTestId('edit-notice-modal')).toHaveCount(0);
+    await expect(dashCard).toContainText(`E2E Edited Title ${stamp}`);
+    await expect(dashCard.getByTestId('notice-edited-badge')).toBeVisible();
+
+    // Cleanup
+    await ownerCtx.delete(`/api/notices/${notice.id}`);
+    await ownerCtx.dispose();
+    await clerkCtx.dispose();
+    await teacherCtx.dispose();
+    await ownerBCtx.dispose();
+  });
+
+  test('24. Requests / Complaints Inbox (/requests): parent submit, owner reply/resolve, RBAC & flag gate', async ({
+    page,
+    playwright,
+  }) => {
+    const ownerCtx = await playwright.request.newContext({ baseURL: 'http://localhost:3000' });
+    const clerkCtx = await playwright.request.newContext({ baseURL: 'http://localhost:3000' });
+    const parentCtx = await playwright.request.newContext({ baseURL: 'http://localhost:3000' });
+    const ownerBCtx = await playwright.request.newContext({ baseURL: 'http://localhost:3000' });
+
+    await ownerCtx.post('/api/auth/login', { data: { loginCode: 'GSAO01', password: 'Demo@1234' } });
+    await clerkCtx.post('/api/auth/login', { data: { loginCode: 'GSAC01', password: 'Demo@1234' } });
+    await parentCtx.post('/api/auth/login', { data: { loginCode: 'GSAP01', password: '123456' } });
+    await ownerBCtx.post('/api/auth/login', { data: { loginCode: 'SPR02O01', password: 'Demo@1234' } });
+
+    // Ensure ticketing enabled
+    await ownerCtx.patch('/api/school/settings', { data: { enableTicketing: true } });
+
+    // Parent submits request via UI
+    const subj = `E2E Bus Route Request ${Date.now()}`;
+    await page.goto('/login');
+    await page.getByTestId('login-code-input').fill('GSAP01');
+    await page.getByTestId('login-password-input').fill('123456');
+    await page.getByTestId('login-submit').click();
+    await expect(page).toHaveURL(/\/parent/);
+
+    await expect(page.getByTestId('raise-request-panel')).toBeVisible();
+    await page.getByTestId('open-raise-request-btn').click();
+    await page.getByTestId('request-category-select').selectOption('COMPLAINT');
+    await page.getByTestId('request-subject-input').fill(subj);
+    await page.getByTestId('request-description-input').fill('Morning bus arrived 15 minutes late twice this week.');
+    await page.getByTestId('request-submit-btn').click();
+    await expect(page.getByTestId('raise-request-success')).toBeVisible();
+    await expect(page.getByTestId('raise-request-panel')).toContainText(subj);
+
+    // Fetch created request ID via parent API
+    const parentList = await (await parentCtx.get('/api/requests')).json();
+    const createdReq = parentList.requests.find((r: { subject: string }) => r.subject === subj);
+    expect(createdReq).toBeTruthy();
+
+    // RBAC 403 for clerk/parent and 404 cross-tenant on PATCH
+    expect(
+      (await clerkCtx.patch(`/api/requests/${createdReq.id}`, { data: { status: 'RESOLVED' } })).status()
+    ).toBe(403);
+    expect(
+      (await parentCtx.patch(`/api/requests/${createdReq.id}`, { data: { status: 'RESOLVED' } })).status()
+    ).toBe(403);
+    expect(
+      (await ownerBCtx.patch(`/api/requests/${createdReq.id}`, { data: { status: 'RESOLVED' } })).status()
+    ).toBe(404);
+
+    // Principal logs in, sees Requests link in nav, resolves request with reply
+    await page.getByTestId('logout-btn').click();
+    await page.getByTestId('confirm-logout-btn').click();
+    await expect(page).toHaveURL(/\/login/);
+    await page.waitForLoadState('networkidle');
+    await page.getByTestId('login-code-input').fill('GSAO01');
+    await page.getByTestId('login-password-input').fill('Demo@1234');
+    await page.getByTestId('login-submit').click();
+    await expect(page).toHaveURL(/\/dashboard/);
+
+    await expect(page.locator('header nav')).toContainText('Requests');
+    await page.locator('header nav').getByRole('link', { name: 'Requests' }).click();
+    await expect(page).toHaveURL(/\/requests/);
+    await page.getByTestId('requests-role-parent').click();
+    await page.getByTestId(`request-row-${createdReq.id}`).click();
+    await expect(page.getByTestId('request-detail-drawer')).toBeVisible();
+    await page.getByTestId('request-reply-input').fill('Spoke with transport coordinator; route adjusted.');
+    await page.getByTestId('resolve-request-btn').click();
+    await expect(page.getByTestId('request-detail-drawer')).toHaveCount(0);
+
+    // Verify Parent sees RESOLVED status & reply
+    const updatedList = await (await parentCtx.get('/api/requests')).json();
+    const resolved = updatedList.requests.find((r: { id: string }) => r.id === createdReq.id);
+    expect(resolved.status).toBe('RESOLVED');
+    expect(resolved.replyNote).toContain('transport coordinator');
+
+    // Verify flag gate: disabling enable_ticketing blocks POST /api/requests with 403
+    await ownerCtx.patch('/api/school/settings', { data: { enableTicketing: false } });
+    expect(
+      (
+        await parentCtx.post('/api/requests', {
+          data: { category: 'OTHER', subject: 'Blocked Test', description: 'Should fail when disabled' },
+        })
+      ).status()
+    ).toBe(403);
+
+    // Restore enable_ticketing: true for demo usability
+    await ownerCtx.patch('/api/school/settings', { data: { enableTicketing: true } });
+
+    await ownerCtx.dispose();
+    await clerkCtx.dispose();
+    await parentCtx.dispose();
+    await ownerBCtx.dispose();
+  });
+
+  test('25. Smooth CSS page-enter transition wrapper renders on route navigation', async ({
+    page,
+  }) => {
+    await page.goto('/login');
+    await page.getByTestId('login-code-input').fill('GSAO01');
+    await page.getByTestId('login-password-input').fill('Demo@1234');
+    await page.getByTestId('login-submit').click();
+    await expect(page).toHaveURL(/\/dashboard/);
+
+    const animatedWrapper = page.locator('.animate-page-enter').first();
+    await expect(animatedWrapper).toBeVisible();
+    const animName = await animatedWrapper.evaluate(
+      (el) => window.getComputedStyle(el).animationName
+    );
+    expect(animName).toContain('jschool-fade-in-up');
+  });
 });

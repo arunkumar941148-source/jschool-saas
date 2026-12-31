@@ -265,7 +265,15 @@ const openApiSpec = {
       post: { tags: ['Notices'], summary: 'Create notice (OWNER all, CLERK INFO/IMPORTANT ALL_SCHOOL/CLASS only)', security: [{ cookieAuth: [] }], responses: { '201': { description: 'Created' } } },
     },
     '/api/notices/{id}': {
+      patch: { tags: ['Notices'], summary: 'Edit notice in place (SCHOOL_OWNER/SUPER_ADMIN only; updates updated_at)', security: [{ cookieAuth: [] }], responses: { '200': { description: 'Updated' }, '403': { description: 'Forbidden' }, '404': { description: 'Not found' } } },
       delete: { tags: ['Notices'], summary: 'Delete notice across all dashboards (SCHOOL_OWNER/SUPER_ADMIN only)', security: [{ cookieAuth: [] }], responses: { '200': { description: 'Deleted' }, '403': { description: 'Forbidden' }, '404': { description: 'Not found' } } },
+    },
+    '/api/requests': {
+      get: { tags: ['Requests'], summary: 'List requests/complaints (OWNER all, others own only; scoped by school_id)', security: [{ cookieAuth: [] }], responses: { '200': { description: 'OK' } } },
+      post: { tags: ['Requests'], summary: 'Submit a new request/complaint (requires enable_ticketing)', security: [{ cookieAuth: [] }], responses: { '201': { description: 'Created' }, '403': { description: 'Forbidden or disabled' } } },
+    },
+    '/api/requests/{id}': {
+      patch: { tags: ['Requests'], summary: 'Update request status and reply note (SCHOOL_OWNER/SUPER_ADMIN only)', security: [{ cookieAuth: [] }], responses: { '200': { description: 'Updated' }, '403': { description: 'Forbidden' }, '404': { description: 'Not found' } } },
     },
     '/api/classes': {
       get: { tags: ['Classes'], summary: 'List classes and subjects (staff only)', security: [{ cookieAuth: [] }], responses: { '200': { description: 'OK' } } },

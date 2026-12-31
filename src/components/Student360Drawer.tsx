@@ -216,13 +216,13 @@ export function Student360Drawer({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-slate-900/40 backdrop-blur-[1px]"
+      className="animate-backdrop-in fixed inset-0 z-50 flex justify-end bg-slate-900/40 backdrop-blur-[1px]"
       onClick={onClose}
     >
       <div
         data-testid="student-360-drawer"
         onClick={(e) => e.stopPropagation()}
-        className="flex h-full w-full max-w-md flex-col overflow-y-auto bg-white shadow-2xl"
+        className="animate-drawer-in flex h-full w-full max-w-md flex-col overflow-y-auto bg-white shadow-2xl"
       >
         <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-200 bg-white px-5 py-4">
           <div>

@@ -16,6 +16,7 @@ import {
   UserCheck,
   Megaphone,
   Settings,
+  Inbox,
 } from 'lucide-react';
 
 interface AppShellProps {
@@ -24,6 +25,7 @@ interface AppShellProps {
   userName?: string;
   userRole?: string;
   userLoginCode?: string;
+  enableTicketing?: boolean;
   children: React.ReactNode;
 }
 
@@ -33,7 +35,7 @@ interface NavItem {
   icon: React.ComponentType<{ className?: string }>;
 }
 
-function getNavItemsForRole(role?: string): NavItem[] {
+function getNavItemsForRole(role?: string, enableTicketing = false): NavItem[] {
   switch (role) {
     case 'ADMIN_CLERK':
       return [
@@ -58,6 +60,9 @@ function getNavItemsForRole(role?: string): NavItem[] {
         { href: '/staff', label: 'Staff', icon: UserCheck },
         { href: '/students', label: 'Students', icon: Users },
         { href: '/notices', label: 'Notices', icon: Megaphone },
+        ...(enableTicketing
+          ? [{ href: '/requests', label: 'Requests', icon: Inbox }]
+          : []),
         { href: '/settings', label: 'Settings', icon: Settings },
       ];
   }
@@ -84,10 +89,11 @@ export function AppShell({
   userName,
   userRole,
   userLoginCode,
+  enableTicketing = false,
   children,
 }: AppShellProps) {
   const pathname = usePathname();
-  const navItems = getNavItemsForRole(userRole);
+  const navItems = getNavItemsForRole(userRole, enableTicketing);
   const homeHref = getHomeHref(userRole);
   const [confirmLogoutOpen, setConfirmLogoutOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
@@ -178,10 +184,10 @@ export function AppShell({
           <div
             className="grid px-1"
             style={{
-              gridTemplateColumns: `repeat(${Math.min(navItems.length, 5)}, minmax(0, 1fr))`,
+              gridTemplateColumns: `repeat(${Math.min(navItems.length, 6)}, minmax(0, 1fr))`,
             }}
           >
-            {navItems.slice(0, 5).map((item) => {
+            {navItems.slice(0, 6).map((item) => {
               const Icon = item.icon;
               const active = pathname === item.href;
               return (

@@ -62,7 +62,11 @@ interface ImportResult {
 
 export default function StudentsPage() {
   const router = useRouter();
-  const [school, setSchool] = useState<{ name: string; code: string } | null>(null);
+  const [school, setSchool] = useState<{
+    name: string;
+    code: string;
+    enable_ticketing?: boolean;
+  } | null>(null);
   const [user, setUser] = useState<{
     fullName: string;
     role: string;
@@ -222,6 +226,7 @@ export default function StudentsPage() {
       userName={user?.fullName}
       userRole={user?.role}
       userLoginCode={user?.loginCode}
+      enableTicketing={school?.enable_ticketing}
     >
       <div className="mb-6 flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <div>
