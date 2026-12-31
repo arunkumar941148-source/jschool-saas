@@ -95,6 +95,14 @@ const openApiSpec = {
         responses: { '200': { description: 'OK' }, '403': { description: 'Forbidden' } },
       },
     },
+    '/api/dashboard/today-summary': {
+      get: {
+        tags: ['Dashboard'],
+        summary: 'Principal Control Room Today-first KPIs, separate active headcounts, unmarked classes, and draft exams',
+        security: [{ cookieAuth: [] }],
+        responses: { '200': { description: 'OK' }, '403': { description: 'Forbidden' } },
+      },
+    },
     '/api/dashboard/annual-summary': {
       get: {
         tags: ['Dashboard'],
@@ -117,12 +125,50 @@ const openApiSpec = {
         responses: { '200': { description: 'OK' }, '403': { description: 'Forbidden' } },
       },
     },
+    '/api/staff/{id}': {
+      get: {
+        tags: ['Staff'],
+        summary: 'Staff detail view with Today & YTD attendance, discipline status, and praise history',
+        security: [{ cookieAuth: [] }],
+        responses: { '200': { description: 'OK' }, '403': { description: 'Forbidden' }, '404': { description: 'Not found' } },
+      },
+    },
+    '/api/staff/{id}/discipline': {
+      patch: {
+        tags: ['Staff'],
+        summary: 'Suspend (date range), permanently dismiss, or reinstate a staff member (SCHOOL_OWNER/SUPER_ADMIN)',
+        security: [{ cookieAuth: [] }],
+        responses: { '200': { description: 'OK' }, '403': { description: 'Forbidden' }, '404': { description: 'Not found' } },
+      },
+    },
     '/api/students/{id}/profile': {
       get: {
         tags: ['Students'],
-        summary: 'Read-only Student 360 profile with parent details, YTD attendance, and marksheets',
+        summary: 'Read-only Student 360 profile with parent details, Today & YTD attendance, rustication, praises, and marksheets',
         security: [{ cookieAuth: [] }],
         responses: { '200': { description: 'OK' }, '403': { description: 'Forbidden' }, '404': { description: 'Not found' } },
+      },
+    },
+    '/api/students/{id}/rusticate': {
+      patch: {
+        tags: ['Students'],
+        summary: 'Temporarily suspend, permanently rusticate, or reinstate a student (SCHOOL_OWNER/SUPER_ADMIN)',
+        security: [{ cookieAuth: [] }],
+        responses: { '200': { description: 'OK' }, '403': { description: 'Forbidden' }, '404': { description: 'Not found' } },
+      },
+    },
+    '/api/praises': {
+      get: {
+        tags: ['Praises'],
+        summary: 'Fetch role-scoped praises / appreciation badges',
+        security: [{ cookieAuth: [] }],
+        responses: { '200': { description: 'OK' }, '403': { description: 'Forbidden' } },
+      },
+      post: {
+        tags: ['Praises'],
+        summary: 'Create a praise / appreciation record for a student or teacher (SCHOOL_OWNER/SUPER_ADMIN)',
+        security: [{ cookieAuth: [] }],
+        responses: { '201': { description: 'Created' }, '403': { description: 'Forbidden' } },
       },
     },
     '/api/clerk/directory': {

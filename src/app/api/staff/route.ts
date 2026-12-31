@@ -9,7 +9,8 @@ import { prisma } from '@/lib/prisma';
 import { allocateNextLoginCode } from '@/lib/codes';
 import { createStaffSchema, updateStaffSchema } from '@/lib/validation';
 import { calculateAttendancePercentage } from '@/lib/calculations';
-import { getAcademicYearDateRange } from '@/lib/academicYear';
+import { getAcademicYearDateRange, getTodayUtcDate } from '@/lib/academicYear';
+import { getStaffDisciplineStatus } from '@/lib/discipline';
 
 export async function GET() {
   const { user, errorResponse } = await requireAuth([
@@ -25,6 +26,7 @@ export async function GET() {
   const { startDate, endDate } = getAcademicYearDateRange(
     school?.academic_year ?? '2026-27'
   );
+  const todayUtc = getTodayUtcDate();
 
   const [staff, attendanceRows] = await Promise.all([
     prisma.user.findMany({
@@ -42,6 +44,10 @@ export async function GET() {
         phone: true,
         role: true,
         is_active: true,
+        is_permanently_dismissed: true,
+        suspended_from: true,
+        suspended_to: true,
+        suspension_reason: true,
         created_at: true,
         homeroom_classes: {
           select: { id: true, name: true, section: true },
@@ -55,13 +61,19 @@ export async function GET() {
         school_id: user.schoolId,
         date: { gte: startDate, lte: endDate },
       },
-      select: { user_id: true, status: true },
+      select: { user_id: true, date: true, status: true },
     }),
   ]);
 
   const attMap = new Map<
     string,
-    { present: number; absent: number; leave: number; total: number }
+    {
+      present: number;
+      absent: number;
+      leave: number;
+      total: number;
+      todayStatus: string | null;
+    }
   >();
   for (const row of attendanceRows) {
     const stat = attMap.get(row.user_id) ?? {
@@ -69,11 +81,15 @@ export async function GET() {
       absent: 0,
       leave: 0,
       total: 0,
+      todayStatus: null,
     };
     stat.total++;
     if (row.status === 'PRESENT') stat.present++;
     else if (row.status === 'ABSENT') stat.absent++;
     else if (row.status === 'LEAVE') stat.leave++;
+    if (row.date.getTime() === todayUtc.getTime()) {
+      stat.todayStatus = row.status;
+    }
     attMap.set(row.user_id, stat);
   }
 
@@ -84,9 +100,12 @@ export async function GET() {
         absent: 0,
         leave: 0,
         total: 0,
+        todayStatus: null,
       };
       return {
         ...s,
+        discipline_status: getStaffDisciplineStatus(s, todayUtc),
+        today_status: stat.todayStatus,
         assigned_classes: s.homeroom_classes.map(
           (c) => `${c.name} - ${c.section}`
         ),

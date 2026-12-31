@@ -5,7 +5,8 @@ import {
   calculateAttendancePercentage,
   calculateExamResult,
 } from '@/lib/calculations';
-import { getAcademicYearDateRange } from '@/lib/academicYear';
+import { getAcademicYearDateRange, getTodayUtcDate } from '@/lib/academicYear';
+import { getStudentRusticationStatus } from '@/lib/discipline';
 
 export async function GET(
   _req: NextRequest,
@@ -69,6 +70,16 @@ export async function GET(
           },
         },
       },
+      praises_received: {
+        orderBy: { created_at: 'desc' },
+        select: {
+          id: true,
+          title: true,
+          message: true,
+          created_at: true,
+          author: { select: { full_name: true } },
+        },
+      },
     },
   });
 
@@ -77,6 +88,7 @@ export async function GET(
   }
 
   const { startDate, endDate } = getAcademicYearDateRange(school.academic_year);
+  const todayUtc = getTodayUtcDate();
 
   const [attendanceRows, publishedExams] = await Promise.all([
     prisma.attendance.findMany({
@@ -85,7 +97,7 @@ export async function GET(
         student_id: student.id,
         date: { gte: startDate, lte: endDate },
       },
-      select: { status: true },
+      select: { date: true, status: true },
     }),
     prisma.exam.findMany({
       where: {
@@ -96,6 +108,9 @@ export async function GET(
     }),
   ]);
 
+  const todayRow = attendanceRows.find(
+    (a) => a.date.getTime() === todayUtc.getTime()
+  );
   const presentDays = attendanceRows.filter((a) => a.status === 'PRESENT').length;
   const absentDays = attendanceRows.filter((a) => a.status === 'ABSENT').length;
   const leaveDays = attendanceRows.filter((a) => a.status === 'LEAVE').length;
@@ -151,7 +166,15 @@ export async function GET(
       loginCode: student.user?.login_code ?? null,
       isActive: student.is_active,
     },
+    rustication: {
+      status: getStudentRusticationStatus(student, todayUtc),
+      isPermanentlyRusticated: student.is_permanently_rusticated,
+      from: student.rusticated_from,
+      to: student.rusticated_to,
+      reason: student.rustication_reason,
+    },
     parent: {
+      userId: parentLink?.id ?? null,
       name: student.parent_name,
       phone: student.parent_phone,
       loginCode: parentLink?.login_code ?? null,
@@ -159,12 +182,20 @@ export async function GET(
     },
     attendance: {
       academicYear: school.academic_year,
+      todayStatus: todayRow?.status ?? null,
       ytdPercentage: calculateAttendancePercentage(presentDays, totalDays),
       presentDays,
       absentDays,
       leaveDays,
       totalDays,
     },
+    praises: student.praises_received.map((p) => ({
+      id: p.id,
+      title: p.title,
+      message: p.message,
+      givenByName: p.author.full_name,
+      createdAt: p.created_at,
+    })),
     exams: examMarks.filter((e): e is NonNullable<typeof e> => e !== null),
     feeModule: {
       enabled: school.enable_fee_alerts || school.enable_online_fees,

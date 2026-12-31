@@ -12,6 +12,8 @@ import {
   ChevronUp,
   LogOut,
   Users,
+  Sparkles,
+  ShieldAlert,
 } from 'lucide-react';
 
 export interface PortalPayload {
@@ -59,12 +61,28 @@ export interface PortalPayload {
       }>;
     };
   } | null;
+  rustication?: {
+    isActive: boolean;
+    isPermanent: boolean;
+    from: string | null;
+    to: string | null;
+    reason: string | null;
+  } | null;
   notices: Array<{
     id: string;
     title: string;
     body: string;
     category?: string;
+    priority?: string;
+    audience?: string;
     published_at: string;
+  }>;
+  praises?: Array<{
+    id: string;
+    title: string;
+    message: string;
+    givenByName: string;
+    createdAt: string;
   }>;
   feeStatus?: {
     enabled: boolean;
@@ -252,6 +270,66 @@ export function PortalDashboard({
 
       {/* Main Tile Grid */}
       <div className="mx-auto -mt-7 max-w-lg space-y-4 px-4">
+        {/* Rustication Alert Banner */}
+        {data.rustication?.isActive && (
+          <div
+            data-testid={
+              isParent ? 'parent-rustication-banner' : 'student-rustication-banner'
+            }
+            className="flex items-start gap-2.5 rounded-2xl border border-red-300 bg-red-50 p-4 text-red-900 shadow-[0_4px_20px_-4px_rgba(220,38,38,0.18)]"
+          >
+            <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-red-600" />
+            <div>
+              <p className="text-xs font-extrabold uppercase tracking-wider text-red-700">
+                {data.rustication.isPermanent
+                  ? 'Permanent Rustication Notice'
+                  : 'Temporary Rustication / Suspension Notice'}
+              </p>
+              <p className="mt-1 text-xs font-medium text-red-900">
+                {data.rustication.reason ||
+                  'Please contact the school principal regarding this disciplinary notice.'}
+              </p>
+              {!data.rustication.isPermanent &&
+                data.rustication.from &&
+                data.rustication.to && (
+                  <p className="mt-1 font-mono text-[11px] font-bold text-red-700">
+                    Dates: {data.rustication.from.slice(0, 10)} →{' '}
+                    {data.rustication.to.slice(0, 10)}
+                  </p>
+                )}
+            </div>
+          </div>
+        )}
+
+        {/* Praise / Appreciation Card */}
+        {data.praises && data.praises.length > 0 && (
+          <div
+            data-testid={isParent ? 'parent-praise-card' : 'student-praise-card'}
+            className="rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50 to-teal-50 p-4 shadow-[0_4px_20px_-4px_rgba(16,185,129,0.14)]"
+          >
+            <div className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-emerald-700">
+              <Sparkles className="h-4 w-4" />
+              Praise &amp; Appreciation from Principal
+            </div>
+            <div className="space-y-2">
+              {data.praises.map((p) => (
+                <div
+                  key={p.id}
+                  className="rounded-xl bg-white/90 p-3 ring-1 ring-emerald-200/70"
+                >
+                  <p className="text-xs font-extrabold text-slate-900">
+                    {p.title}
+                  </p>
+                  <p className="mt-0.5 text-xs text-slate-600">{p.message}</p>
+                  <p className="mt-1 text-[10px] font-semibold text-emerald-700">
+                    — {p.givenByName}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2">
           {/* Attendance Tile */}
           <div
@@ -404,24 +482,44 @@ export function PortalDashboard({
             <p className="text-xs text-slate-500">No announcements yet.</p>
           ) : (
             <div className="space-y-2.5">
-              {data.notices.map((n) => (
-                <div
-                  key={n.id}
-                  className="rounded-xl border border-slate-100 bg-slate-50/80 p-3"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-xs font-bold text-slate-900">{n.title}</p>
-                    {n.category && (
-                      <span className="shrink-0 rounded bg-slate-200/70 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">
-                        {n.category}
-                      </span>
-                    )}
+              {data.notices.map((n) => {
+                const isUrgent = n.priority === 'URGENT';
+                const isImportant = n.priority === 'IMPORTANT';
+                return (
+                  <div
+                    key={n.id}
+                    className={`rounded-xl border p-3 ${
+                      isUrgent
+                        ? 'border-red-200 bg-red-50/70'
+                        : isImportant
+                        ? 'border-amber-200 bg-amber-50/60'
+                        : 'border-slate-100 bg-slate-50/80'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs font-bold text-slate-900">{n.title}</p>
+                      <div className="flex shrink-0 items-center gap-1">
+                        {n.priority && (
+                          <span
+                            className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${
+                              isUrgent
+                                ? 'bg-red-600 text-white'
+                                : isImportant
+                                ? 'bg-amber-500 text-white'
+                                : 'bg-blue-100 text-blue-700'
+                            }`}
+                          >
+                            {n.priority}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                      {n.body}
+                    </p>
                   </div>
-                  <p className="mt-1 text-xs leading-relaxed text-slate-600">
-                    {n.body}
-                  </p>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

@@ -3,7 +3,7 @@
 import React, { useEffect, useState, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { AppShell } from '@/components/AppShell';
-import { Check, X, Clock, Save } from 'lucide-react';
+import { Check, X, Clock, Save, Sparkles, ShieldAlert, Lock } from 'lucide-react';
 
 type AttendanceStatus = 'PRESENT' | 'ABSENT' | 'LEAVE';
 
@@ -20,6 +20,17 @@ interface AttendanceStudent {
   full_name: string;
   share_token: string;
   status: AttendanceStatus;
+  isRusticated?: boolean;
+  isPermanentlyRusticated?: boolean;
+  rusticationReason?: string | null;
+}
+
+interface PraiseItem {
+  id: string;
+  title: string;
+  message: string;
+  givenByName: string;
+  createdAt: string;
 }
 
 function todayIsoDate(): string {
@@ -75,8 +86,12 @@ function AttendanceContent() {
   const [students, setStudents] = useState<AttendanceStudent[]>([]);
   const [loadingStudents, setLoadingStudents] = useState(true);
   const [isMarked, setIsMarked] = useState(false);
+  const [teacherSuspended, setTeacherSuspended] = useState(false);
+  const [teacherSuspensionReason, setTeacherSuspensionReason] = useState<string | null>(null);
+  const [praises, setPraises] = useState<PraiseItem[]>([]);
   const [saving, setSaving] = useState(false);
   const [savedBanner, setSavedBanner] = useState<string | null>(null);
+  const [errorBanner, setErrorBanner] = useState<string | null>(null);
 
   useEffect(() => {
     async function init() {
@@ -98,6 +113,13 @@ function AttendanceContent() {
       setUser(me.user);
       const list: ClassItem[] = cls.classes || [];
       setClasses(list);
+      if (me.user.role === 'TEACHER') {
+        const praiseRes = await fetch('/api/praises');
+        if (praiseRes.ok) {
+          const pData = await praiseRes.json();
+          setPraises(pData.praises || []);
+        }
+      }
       const paramClass = searchParams.get('classId');
       if (paramClass && list.some((c) => c.id === paramClass)) {
         setClassId(paramClass);
@@ -107,7 +129,7 @@ function AttendanceContent() {
         setLoadingStudents(false);
       }
     }
-    init();
+    void init();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -119,8 +141,11 @@ function AttendanceContent() {
       .then((data) => {
         if (cancelled) return;
         setSavedBanner(null);
+        setErrorBanner(null);
         setStudents(data.students || []);
         setIsMarked(Boolean(data.isMarked));
+        setTeacherSuspended(Boolean(data.teacherSuspended));
+        setTeacherSuspensionReason(data.teacherSuspensionReason ?? null);
       })
       .finally(() => {
         if (!cancelled) setLoadingStudents(false);
@@ -133,16 +158,20 @@ function AttendanceContent() {
   function toggleStudent(studentId: string) {
     setStudents((prev) =>
       prev.map((s) =>
-        s.id === studentId ? { ...s, status: NEXT_STATUS[s.status] } : s
+        s.id === studentId && !s.isRusticated
+          ? { ...s, status: NEXT_STATUS[s.status] }
+          : s
       )
     );
     setSavedBanner(null);
   }
 
   async function handleSave() {
-    if (!classId || students.length === 0) return;
+    const eligibleStudents = students.filter((s) => !s.isRusticated);
+    if (!classId || eligibleStudents.length === 0 || teacherSuspended) return;
     setSaving(true);
     setSavedBanner(null);
+    setErrorBanner(null);
     try {
       const res = await fetch('/api/attendance', {
         method: 'POST',
@@ -150,25 +179,30 @@ function AttendanceContent() {
         body: JSON.stringify({
           classId,
           date,
-          entries: students.map((s) => ({
+          entries: eligibleStudents.map((s) => ({
             studentId: s.id,
             status: s.status,
           })),
         }),
       });
+      const data = await res.json();
       if (res.ok) {
         setIsMarked(true);
-        setSavedBanner(`Saved attendance for ${students.length} students!`);
+        setSavedBanner(`Saved attendance for ${eligibleStudents.length} students!`);
+      } else {
+        setErrorBanner(data.error || 'Failed to save attendance');
       }
     } finally {
       setSaving(false);
     }
   }
 
-  const isViewOnly = user?.role === 'ADMIN_CLERK';
-  const presentCount = students.filter((s) => s.status === 'PRESENT').length;
-  const absentCount = students.filter((s) => s.status === 'ABSENT').length;
-  const leaveCount = students.filter((s) => s.status === 'LEAVE').length;
+  const isViewOnly = user?.role === 'ADMIN_CLERK' || teacherSuspended;
+  const eligible = students.filter((s) => !s.isRusticated);
+  const rusticatedCount = students.length - eligible.length;
+  const presentCount = eligible.filter((s) => s.status === 'PRESENT').length;
+  const absentCount = eligible.filter((s) => s.status === 'ABSENT').length;
+  const leaveCount = eligible.filter((s) => s.status === 'LEAVE').length;
 
   return (
     <AppShell
@@ -178,7 +212,51 @@ function AttendanceContent() {
       userRole={user?.role}
       userLoginCode={user?.loginCode}
     >
-      {isViewOnly && (
+      {/* Teacher Suspension Banner */}
+      {teacherSuspended && (
+        <div
+          data-testid="teacher-suspended-banner"
+          className="mb-4 flex items-start gap-2.5 rounded-2xl border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800"
+        >
+          <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-red-600" />
+          <div>
+            <p className="font-extrabold">Account Suspended — Attendance Locked</p>
+            <p className="text-xs">
+              {teacherSuspensionReason ||
+                'You are temporarily suspended by the Principal and cannot mark attendance for this date.'}
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Teacher Principal Praise Card */}
+      {user?.role === 'TEACHER' && praises.length > 0 && (
+        <section
+          data-testid="teacher-praise-card"
+          className="mb-4 rounded-2xl border border-emerald-200 bg-gradient-to-r from-emerald-50 to-teal-50 p-4 shadow-xs"
+        >
+          <div className="mb-2 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-emerald-700">
+            <Sparkles className="h-4 w-4" />
+            Principal Appreciation ({praises.length})
+          </div>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {praises.slice(0, 4).map((p) => (
+              <div
+                key={p.id}
+                className="rounded-xl bg-white/90 p-3 ring-1 ring-emerald-200/70"
+              >
+                <p className="text-xs font-extrabold text-slate-900">{p.title}</p>
+                <p className="mt-0.5 text-xs text-slate-600">{p.message}</p>
+                <p className="mt-1 text-[10px] font-semibold text-emerald-700">
+                  — {p.givenByName}
+                </p>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {user?.role === 'ADMIN_CLERK' && (
         <div
           data-testid="attendance-view-only-banner"
           className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs font-semibold text-amber-800"
@@ -186,13 +264,14 @@ function AttendanceContent() {
           View Only: Admin Clerks can inspect attendance status; only Teachers and the School Owner can mark attendance.
         </div>
       )}
+
       <div className="mb-4 flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <div>
           <h1 className="text-xl font-extrabold tracking-tight text-slate-900">
             Fast Daily Attendance
           </h1>
           <p className="text-sm text-slate-500">
-            All students default to Present. Tap only absent or leave students.
+            All eligible students default to Present. Rusticated students are locked automatically.
           </p>
         </div>
 
@@ -235,6 +314,12 @@ function AttendanceContent() {
             <span className="h-2 w-2 rounded-full bg-amber-500" />
             Leave: {leaveCount}
           </span>
+          {rusticatedCount > 0 && (
+            <span className="inline-flex items-center gap-1.5 text-slate-600">
+              <Lock className="h-3.5 w-3.5" />
+              Rusticated: {rusticatedCount}
+            </span>
+          )}
         </div>
         <span
           className={`rounded-full px-2.5 py-1 text-xs font-bold ${
@@ -256,6 +341,15 @@ function AttendanceContent() {
         </div>
       )}
 
+      {errorBanner && (
+        <div
+          data-testid="attendance-error-banner"
+          className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-800 shadow-xs"
+        >
+          {errorBanner}
+        </div>
+      )}
+
       {/* Mobile-First Tap Grid */}
       {loadingStudents ? (
         <div className="mb-24 grid animate-pulse grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
@@ -269,17 +363,20 @@ function AttendanceContent() {
       ) : (
         <div className="mb-24 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
           {students.map((st) => {
+            const locked = Boolean(st.isRusticated);
             const isPresent = st.status === 'PRESENT';
             const isAbsent = st.status === 'ABSENT';
             return (
               <button
                 key={st.id}
                 type="button"
-                disabled={isViewOnly}
-                onClick={() => !isViewOnly && toggleStudent(st.id)}
+                disabled={isViewOnly || locked}
+                onClick={() => !isViewOnly && !locked && toggleStudent(st.id)}
                 data-testid={`attendance-toggle-${st.admission_no}`}
-                className={`flex min-h-[64px] items-center justify-between gap-2 rounded-2xl border p-3.5 text-left shadow-xs transition active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-80 ${
-                  isPresent
+                className={`flex min-h-[64px] items-center justify-between gap-2 rounded-2xl border p-3.5 text-left shadow-xs transition active:scale-[0.98] disabled:cursor-not-allowed ${
+                  locked
+                    ? 'border-red-200 bg-slate-100 opacity-85'
+                    : isPresent
                     ? 'border-emerald-200/90 bg-white hover:border-emerald-300'
                     : isAbsent
                     ? 'border-red-300 bg-red-50/90'
@@ -296,24 +393,37 @@ function AttendanceContent() {
                     </p>
                     <p className="truncate font-mono text-[11px] text-slate-400">
                       {st.admission_no}
+                      {locked && st.rusticationReason
+                        ? ` • ${st.rusticationReason}`
+                        : ''}
                     </p>
                   </div>
                 </div>
 
-                <span
-                  className={`inline-flex shrink-0 items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-bold shadow-xs ${
-                    isPresent
-                      ? 'bg-emerald-100 text-emerald-800'
-                      : isAbsent
-                      ? 'bg-red-600 text-white'
-                      : 'bg-amber-500 text-white'
-                  }`}
-                >
-                  {isPresent && <Check className="h-3.5 w-3.5" />}
-                  {isAbsent && <X className="h-3.5 w-3.5" />}
-                  {!isPresent && !isAbsent && <Clock className="h-3.5 w-3.5" />}
-                  {st.status}
-                </span>
+                {locked ? (
+                  <span
+                    data-testid={`attendance-rusticated-badge-${st.admission_no}`}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-red-600 px-2.5 py-1.5 text-[11px] font-bold text-white shadow-xs"
+                  >
+                    <Lock className="h-3 w-3" />
+                    Rusticated
+                  </span>
+                ) : (
+                  <span
+                    className={`inline-flex shrink-0 items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-bold shadow-xs ${
+                      isPresent
+                        ? 'bg-emerald-100 text-emerald-800'
+                        : isAbsent
+                        ? 'bg-red-600 text-white'
+                        : 'bg-amber-500 text-white'
+                    }`}
+                  >
+                    {isPresent && <Check className="h-3.5 w-3.5" />}
+                    {isAbsent && <X className="h-3.5 w-3.5" />}
+                    {!isPresent && !isAbsent && <Clock className="h-3.5 w-3.5" />}
+                    {st.status}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -321,16 +431,17 @@ function AttendanceContent() {
       )}
 
       {/* Sticky Save Bar */}
-      {!isViewOnly && (
+      {user?.role !== 'ADMIN_CLERK' && (
         <div className="fixed bottom-16 left-0 right-0 z-20 border-t border-slate-200/90 bg-white/95 px-4 py-2.5 shadow-[0_-4px_12px_-4px_rgba(15,23,42,0.06)] backdrop-blur-md md:bottom-0">
           <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
             <span className="text-xs font-semibold text-slate-600 sm:text-sm">
-              {students.length} students • {presentCount} Present
+              {eligible.length} eligible • {presentCount} Present
+              {rusticatedCount > 0 ? ` • ${rusticatedCount} Locked` : ''}
             </span>
             <button
               type="button"
               onClick={handleSave}
-              disabled={saving || students.length === 0}
+              disabled={saving || eligible.length === 0 || teacherSuspended}
               data-testid="save-attendance-btn"
               className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-orange-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-orange-700 active:scale-[0.98] disabled:opacity-50"
             >

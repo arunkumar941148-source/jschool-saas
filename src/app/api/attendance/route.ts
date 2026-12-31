@@ -3,6 +3,10 @@ import { getTeacherAssignedClassIds, requireAuth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { attendanceUpsertSchema } from '@/lib/validation';
 import { redis } from '@/lib/redis';
+import {
+  isStudentRusticatedOnDate,
+  isUserSuspendedOnDate,
+} from '@/lib/discipline';
 
 export async function GET(req: NextRequest) {
   const { user, errorResponse } = await requireAuth([
@@ -43,7 +47,7 @@ export async function GET(req: NextRequest) {
 
   const targetDate = new Date(`${dateStr}T00:00:00.000Z`);
 
-  const [students, existing] = await Promise.all([
+  const [students, existing, dbUser] = await Promise.all([
     prisma.student.findMany({
       where: { school_id: user.schoolId, class_id: classId, is_active: true },
       orderBy: { roll_no: 'asc' },
@@ -53,6 +57,10 @@ export async function GET(req: NextRequest) {
         admission_no: true,
         full_name: true,
         share_token: true,
+        is_permanently_rusticated: true,
+        rusticated_from: true,
+        rusticated_to: true,
+        rustication_reason: true,
       },
     }),
     prisma.attendance.findMany({
@@ -63,23 +71,48 @@ export async function GET(req: NextRequest) {
       },
       select: { student_id: true, status: true },
     }),
+    user.role === 'TEACHER'
+      ? prisma.user.findUnique({
+          where: { id: user.userId },
+          select: {
+            is_active: true,
+            is_permanently_dismissed: true,
+            suspended_from: true,
+            suspended_to: true,
+            suspension_reason: true,
+          },
+        })
+      : Promise.resolve(null),
   ]);
 
   const statusMap = new Map(existing.map((e) => [e.student_id, e.status]));
+  const teacherSuspended =
+    dbUser !== null && isUserSuspendedOnDate(dbUser, targetDate);
 
   return NextResponse.json({
     class: cls,
     date: dateStr,
     isMarked: existing.length > 0,
+    teacherSuspended,
+    teacherSuspensionReason: teacherSuspended
+      ? dbUser?.suspension_reason ?? 'Suspended by Principal'
+      : null,
     students: students.map((s) => ({
-      ...s,
+      id: s.id,
+      roll_no: s.roll_no,
+      admission_no: s.admission_no,
+      full_name: s.full_name,
+      share_token: s.share_token,
       status: statusMap.get(s.id) ?? 'PRESENT',
+      isRusticated: isStudentRusticatedOnDate(s, targetDate),
+      isPermanentlyRusticated: s.is_permanently_rusticated,
+      rusticationReason: s.rustication_reason,
     })),
   });
 }
 
 export async function POST(req: NextRequest) {
-  // ADMIN_CLERK is View Only for attendance per v2.2 RBAC matrix
+  // ADMIN_CLERK is View Only for student attendance
   const { user, errorResponse } = await requireAuth([
     'SUPER_ADMIN',
     'SCHOOL_OWNER',
@@ -98,6 +131,31 @@ export async function POST(req: NextRequest) {
     }
 
     const { classId, date, entries } = parsed.data;
+    const targetDate = new Date(`${date}T00:00:00.000Z`);
+
+    if (user.role === 'TEACHER') {
+      const dbTeacher = await prisma.user.findUnique({
+        where: { id: user.userId },
+        select: {
+          is_active: true,
+          is_permanently_dismissed: true,
+          suspended_from: true,
+          suspended_to: true,
+          suspension_reason: true,
+        },
+      });
+      if (dbTeacher && isUserSuspendedOnDate(dbTeacher, targetDate)) {
+        return NextResponse.json(
+          {
+            error: `Forbidden: You are suspended for this date (${
+              dbTeacher.suspension_reason ?? 'disciplinary suspension'
+            }).`,
+          },
+          { status: 403 }
+        );
+      }
+    }
+
     const cls = await prisma.class.findFirst({
       where: { id: classId, school_id: user.schoolId },
     });
@@ -122,7 +180,15 @@ export async function POST(req: NextRequest) {
         school_id: user.schoolId,
         class_id: classId,
       },
-      select: { id: true, share_token: true },
+      select: {
+        id: true,
+        full_name: true,
+        share_token: true,
+        is_permanently_rusticated: true,
+        rusticated_from: true,
+        rusticated_to: true,
+        rustication_reason: true,
+      },
     });
 
     if (validStudents.length !== studentIds.length) {
@@ -132,7 +198,19 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const targetDate = new Date(`${date}T00:00:00.000Z`);
+    const rusticated = validStudents.filter((s) =>
+      isStudentRusticatedOnDate(s, targetDate)
+    );
+    if (rusticated.length > 0) {
+      return NextResponse.json(
+        {
+          error: `Cannot mark attendance for rusticated student(s): ${rusticated
+            .map((s) => s.full_name)
+            .join(', ')}`,
+        },
+        { status: 403 }
+      );
+    }
 
     await prisma.$transaction(
       entries.map((entry) =>

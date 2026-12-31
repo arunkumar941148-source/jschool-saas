@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { AppShell } from '@/components/AppShell';
+import { Student360Drawer } from '@/components/Student360Drawer';
 import {
   Upload,
   Download,
@@ -18,6 +19,9 @@ interface StudentItem {
   full_name: string;
   parent_name: string;
   parent_phone: string;
+  is_permanently_rusticated?: boolean;
+  rusticated_from?: string | null;
+  rusticated_to?: string | null;
   class: { id: string; name: string; section: string };
   user?: { id: string; login_code: string; is_active: boolean } | null;
   parent_links?: Array<{
@@ -72,11 +76,14 @@ export default function StudentsPage() {
   const [uploading, setUploading] = useState(false);
   const [importResult, setImportResult] = useState<ImportResult | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
+  const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
+  const [todayStr, setTodayStr] = useState('');
 
-  const canImport =
+  const canImport = user?.role === 'ADMIN_CLERK';
+  const canOpen360 =
     user?.role === 'SCHOOL_OWNER' ||
-    user?.role === 'ADMIN_CLERK' ||
-    user?.role === 'SUPER_ADMIN';
+    user?.role === 'SUPER_ADMIN' ||
+    user?.role === 'ADMIN_CLERK';
 
   async function loadInitial() {
     const [meRes, clsRes] = await Promise.all([
@@ -96,6 +103,7 @@ export default function StudentsPage() {
     setSchool(me.school);
     setUser(me.user);
     setClasses(cls.classes || []);
+    setTodayStr(new Date().toISOString().slice(0, 10));
   }
 
   async function loadStudents(classId = selectedClass, q = search) {
@@ -372,16 +380,48 @@ export default function StudentsPage() {
             <tbody className="divide-y divide-slate-100">
               {students.map((st) => {
                 const parentCode = st.parent_links?.[0]?.parent.login_code;
+                const fromStr = st.rusticated_from?.slice(0, 10);
+                const toStr = st.rusticated_to?.slice(0, 10);
+                const isTempRust =
+                  !st.is_permanently_rusticated &&
+                  Boolean(
+                    todayStr &&
+                      fromStr &&
+                      toStr &&
+                      todayStr >= fromStr &&
+                      todayStr <= toStr
+                  );
                 return (
-                  <tr key={st.id} className="transition hover:bg-slate-50/80">
+                  <tr
+                    key={st.id}
+                    data-testid={`student-row-${st.admission_no}`}
+                    onClick={() => canOpen360 && setSelectedStudentId(st.id)}
+                    className={`transition hover:bg-slate-50/80 ${
+                      canOpen360 ? 'cursor-pointer hover:bg-orange-50/40' : ''
+                    }`}
+                  >
                     <td className="px-4 py-3 font-semibold text-slate-700">
                       {st.roll_no}
                     </td>
                     <td className="px-4 py-3 font-mono text-xs text-slate-600">
                       {st.admission_no}
                     </td>
-                    <td className="px-4 py-3 font-bold text-slate-900">
-                      {st.full_name}
+                    <td className="px-4 py-3">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-bold text-slate-900">
+                          {st.full_name}
+                        </span>
+                        {st.is_permanently_rusticated && (
+                          <span className="rounded bg-red-600 px-1.5 py-0.5 text-[10px] font-bold uppercase text-white">
+                            Rusticated
+                          </span>
+                        )}
+                        {isTempRust && (
+                          <span className="rounded bg-amber-500 px-1.5 py-0.5 text-[10px] font-bold uppercase text-white">
+                            Suspended
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td className="px-4 py-3 font-medium text-slate-600">
                       {st.class.name}-{st.class.section}
@@ -428,6 +468,15 @@ export default function StudentsPage() {
           </table>
         </div>
       </div>
+
+      <Student360Drawer
+        key={selectedStudentId ?? 'closed'}
+        studentId={selectedStudentId}
+        userRole={user?.role}
+        onClose={() => setSelectedStudentId(null)}
+        onSelectStudent={(id) => setSelectedStudentId(id)}
+        onUpdated={() => void loadStudents(selectedClass, search)}
+      />
     </AppShell>
   );
 }

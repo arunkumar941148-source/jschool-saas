@@ -10,6 +10,9 @@ import {
   FileDown,
   Wallet,
   Users,
+  Sparkles,
+  ShieldAlert,
+  RotateCcw,
 } from 'lucide-react';
 
 interface StudentProfileData {
@@ -23,7 +26,15 @@ interface StudentProfileData {
     loginCode: string | null;
     isActive: boolean;
   };
+  rustication: {
+    status: 'ACTIVE' | 'SUSPENDED' | 'RUSTICATED';
+    isPermanentlyRusticated: boolean;
+    from: string | null;
+    to: string | null;
+    reason: string | null;
+  };
   parent: {
+    userId: string | null;
     name: string;
     phone: string;
     loginCode: string | null;
@@ -36,12 +47,20 @@ interface StudentProfileData {
   };
   attendance: {
     academicYear: string;
+    todayStatus: string | null;
     ytdPercentage: number;
     presentDays: number;
     absentDays: number;
     leaveDays: number;
     totalDays: number;
   };
+  praises: Array<{
+    id: string;
+    title: string;
+    message: string;
+    givenByName: string;
+    createdAt: string;
+  }>;
   exams: Array<{
     id: string;
     name: string;
@@ -61,18 +80,52 @@ interface StudentProfileData {
 
 interface Student360DrawerProps {
   studentId: string | null;
+  userRole?: string;
   onClose: () => void;
   onSelectStudent?: (id: string) => void;
+  onUpdated?: () => void;
+}
+
+function todayIso(): string {
+  return new Date().toISOString().slice(0, 10);
 }
 
 export function Student360Drawer({
   studentId,
+  userRole,
   onClose,
   onSelectStudent,
+  onUpdated,
 }: Student360DrawerProps) {
   const [profile, setProfile] = useState<StudentProfileData | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const canManage =
+    userRole === 'SCHOOL_OWNER' || userRole === 'SUPER_ADMIN';
+
+  // Praise form
+  const [praiseTitle, setPraiseTitle] = useState('');
+  const [praiseMessage, setPraiseMessage] = useState('');
+  const [praiseSubmitting, setPraiseSubmitting] = useState(false);
+  const [praiseFeedback, setPraiseFeedback] = useState<string | null>(null);
+
+  // Rustication form
+  const [rustMode, setRustMode] = useState<'TEMPORARY' | 'PERMANENT'>('TEMPORARY');
+  const [rustFrom, setRustFrom] = useState('');
+  const [rustTo, setRustTo] = useState('');
+  const [rustReason, setRustReason] = useState('');
+  const [rustSubmitting, setRustSubmitting] = useState(false);
+  const [rustFeedback, setRustFeedback] = useState<string | null>(null);
+  const [rustError, setRustError] = useState<string | null>(null);
+
+  async function refreshProfile(id: string) {
+    const res = await fetch(`/api/students/${id}/profile`);
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Failed to load profile');
+    setProfile(data as StudentProfileData);
+    setError(null);
+  }
 
   useEffect(() => {
     if (!studentId) return;
@@ -86,6 +139,8 @@ export function Student360Drawer({
       .then((data) => {
         if (!cancelled) {
           setProfile(data);
+          setRustFrom((prev) => prev || todayIso());
+          setRustTo((prev) => prev || todayIso());
           setError(null);
           setLoading(false);
         }
@@ -102,6 +157,89 @@ export function Student360Drawer({
     };
   }, [studentId]);
 
+  async function handleGivePraise(e: React.FormEvent) {
+    e.preventDefault();
+    if (!profile || !praiseTitle.trim() || !praiseMessage.trim()) return;
+    setPraiseSubmitting(true);
+    setPraiseFeedback(null);
+    try {
+      const res = await fetch('/api/praises', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          recipientType: 'STUDENT',
+          studentId: profile.student.id,
+          title: praiseTitle.trim(),
+          message: praiseMessage.trim(),
+        }),
+      });
+      if (res.ok) {
+        setPraiseTitle('');
+        setPraiseMessage('');
+        setPraiseFeedback('Praise sent to Student & Parent portals.');
+        await refreshProfile(profile.student.id);
+      }
+    } finally {
+      setPraiseSubmitting(false);
+    }
+  }
+
+  async function handleRusticateSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!profile) return;
+    setRustSubmitting(true);
+    setRustFeedback(null);
+    setRustError(null);
+    try {
+      const res = await fetch(`/api/students/${profile.student.id}/rusticate`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode: rustMode,
+          from: rustMode === 'TEMPORARY' ? rustFrom : undefined,
+          to: rustMode === 'TEMPORARY' ? rustTo : undefined,
+          reason: rustReason.trim() || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setRustError(data.error || 'Failed to update rustication');
+        return;
+      }
+      setRustReason('');
+      setRustFeedback(
+        rustMode === 'PERMANENT'
+          ? 'Student permanently rusticated.'
+          : 'Temporary rustication applied for selected dates.'
+      );
+      await refreshProfile(profile.student.id);
+      onUpdated?.();
+    } finally {
+      setRustSubmitting(false);
+    }
+  }
+
+  async function handleReinstate() {
+    if (!profile) return;
+    setRustSubmitting(true);
+    setRustFeedback(null);
+    setRustError(null);
+    try {
+      const res = await fetch(`/api/students/${profile.student.id}/rusticate`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: 'REINSTATE' }),
+      });
+      if (res.ok) {
+        setRustFeedback('Student reinstated to Active status.');
+        await refreshProfile(profile.student.id);
+        onUpdated?.();
+      }
+    } finally {
+      setRustSubmitting(false);
+    }
+  }
+
   if (!studentId) return null;
 
   return (
@@ -117,7 +255,7 @@ export function Student360Drawer({
         <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-200 bg-white px-5 py-4">
           <div>
             <p className="text-[11px] font-bold uppercase tracking-wider text-orange-600">
-              Student 360° Profile (Read-Only)
+              Student 360° Profile
             </p>
             <h2 className="text-base font-extrabold text-slate-900">
               {profile?.student.fullName ?? 'Loading...'}
@@ -147,6 +285,29 @@ export function Student360Drawer({
 
           {profile && (
             <>
+              {/* Active Rustication Banner */}
+              {profile.rustication.status !== 'ACTIVE' && (
+                <div
+                  data-testid="student-360-rustication-banner"
+                  className="rounded-2xl border border-red-300 bg-red-50 p-4 text-xs text-red-800"
+                >
+                  <p className="font-extrabold uppercase tracking-wider">
+                    {profile.rustication.isPermanentlyRusticated
+                      ? 'Permanently Rusticated'
+                      : 'Temporarily Suspended / Rusticated'}
+                  </p>
+                  {profile.rustication.reason && (
+                    <p className="mt-1 font-medium">{profile.rustication.reason}</p>
+                  )}
+                  {profile.rustication.from && profile.rustication.to && (
+                    <p className="mt-0.5 font-mono text-[11px]">
+                      {profile.rustication.from.slice(0, 10)} →{' '}
+                      {profile.rustication.to.slice(0, 10)}
+                    </p>
+                  )}
+                </div>
+              )}
+
               {/* Basic Details */}
               <section className="rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4">
                 <div className="mb-2 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-500">
@@ -229,25 +390,30 @@ export function Student360Drawer({
                 )}
               </section>
 
-              {/* YTD Attendance */}
+              {/* Today & YTD Attendance */}
               <section
                 data-testid="student-360-attendance"
                 className="rounded-2xl border border-slate-200/80 bg-white p-4"
               >
-                <div className="mb-2 flex items-center justify-between">
+                <div className="mb-2 flex items-center justify-between gap-2">
                   <span className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-500">
                     <CalendarCheck className="h-3.5 w-3.5 text-emerald-600" />
-                    YTD Attendance ({profile.attendance.academicYear})
+                    Attendance ({profile.attendance.academicYear})
                   </span>
-                  <span
-                    className={`rounded-md px-2 py-0.5 text-xs font-extrabold ${
-                      profile.attendance.ytdPercentage < 75
-                        ? 'bg-red-100 text-red-700'
-                        : 'bg-emerald-100 text-emerald-700'
-                    }`}
-                  >
-                    {profile.attendance.ytdPercentage}%
-                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">
+                      Today: {profile.attendance.todayStatus ?? 'Unmarked'}
+                    </span>
+                    <span
+                      className={`rounded-md px-2 py-0.5 text-xs font-extrabold ${
+                        profile.attendance.ytdPercentage < 75
+                          ? 'bg-red-100 text-red-700'
+                          : 'bg-emerald-100 text-emerald-700'
+                      }`}
+                    >
+                      {profile.attendance.ytdPercentage}% YTD
+                    </span>
+                  </div>
                 </div>
                 <div className="grid grid-cols-3 gap-2 text-center text-xs">
                   <div className="rounded-xl bg-emerald-50 p-2">
@@ -312,6 +478,189 @@ export function Student360Drawer({
                   </div>
                 )}
               </section>
+
+              {/* Praise / Appreciation */}
+              <section className="rounded-2xl border border-emerald-200/80 bg-emerald-50/40 p-4">
+                <div className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-emerald-700">
+                  <Sparkles className="h-3.5 w-3.5" />
+                  Praise &amp; Appreciation ({profile.praises.length})
+                </div>
+
+                {canManage && (
+                  <form onSubmit={handleGivePraise} className="mb-3 space-y-2">
+                    <input
+                      type="text"
+                      placeholder="Badge title (e.g., Best Attendance)"
+                      value={praiseTitle}
+                      onChange={(e) => setPraiseTitle(e.target.value)}
+                      data-testid="student-praise-title"
+                      className="min-h-[38px] w-full rounded-xl border border-emerald-200 bg-white px-3 text-xs outline-none focus:border-emerald-500"
+                    />
+                    <textarea
+                      rows={2}
+                      placeholder="Message visible to student & parent..."
+                      value={praiseMessage}
+                      onChange={(e) => setPraiseMessage(e.target.value)}
+                      data-testid="student-praise-message"
+                      className="w-full rounded-xl border border-emerald-200 bg-white px-3 py-2 text-xs outline-none focus:border-emerald-500"
+                    />
+                    {praiseFeedback && (
+                      <p
+                        data-testid="student-praise-success"
+                        className="text-xs font-semibold text-emerald-700"
+                      >
+                        {praiseFeedback}
+                      </p>
+                    )}
+                    <button
+                      type="submit"
+                      disabled={
+                        praiseSubmitting ||
+                        !praiseTitle.trim() ||
+                        !praiseMessage.trim()
+                      }
+                      data-testid="student-praise-submit"
+                      className="inline-flex min-h-[36px] items-center justify-center rounded-xl bg-emerald-600 px-3.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+                    >
+                      {praiseSubmitting ? 'Sending...' : 'Give Praise'}
+                    </button>
+                  </form>
+                )}
+
+                {profile.praises.length === 0 ? (
+                  <p className="text-xs text-slate-500">No praises recorded yet.</p>
+                ) : (
+                  <div className="space-y-2">
+                    {profile.praises.map((p) => (
+                      <div
+                        key={p.id}
+                        className="rounded-xl bg-white p-2.5 text-xs ring-1 ring-emerald-200/60"
+                      >
+                        <p className="font-bold text-slate-900">{p.title}</p>
+                        <p className="mt-0.5 text-slate-600">{p.message}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+
+              {/* Rusticate / Suspend Student (Owner Only) */}
+              {canManage && (
+                <section className="rounded-2xl border border-red-200/80 bg-red-50/30 p-4">
+                  <div className="mb-2 flex items-center justify-between">
+                    <span className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-red-700">
+                      <ShieldAlert className="h-3.5 w-3.5" />
+                      Rusticate / Suspend Student
+                    </span>
+                    {profile.rustication.status !== 'ACTIVE' && (
+                      <button
+                        type="button"
+                        onClick={handleReinstate}
+                        disabled={rustSubmitting}
+                        data-testid="student-reinstate-btn"
+                        className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-[11px] font-bold text-emerald-700 ring-1 ring-emerald-200 hover:bg-emerald-50"
+                      >
+                        <RotateCcw className="h-3 w-3" />
+                        Reinstate
+                      </button>
+                    )}
+                  </div>
+
+                  <form onSubmit={handleRusticateSubmit} className="space-y-2">
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setRustMode('TEMPORARY')}
+                        data-testid="student-rust-mode-temp"
+                        className={`flex-1 rounded-xl border px-3 py-1.5 text-xs font-bold ${
+                          rustMode === 'TEMPORARY'
+                            ? 'border-amber-400 bg-amber-100 text-amber-900'
+                            : 'border-slate-200 bg-white text-slate-600'
+                        }`}
+                      >
+                        Temporary
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setRustMode('PERMANENT')}
+                        data-testid="student-rust-mode-perm"
+                        className={`flex-1 rounded-xl border px-3 py-1.5 text-xs font-bold ${
+                          rustMode === 'PERMANENT'
+                            ? 'border-red-400 bg-red-100 text-red-900'
+                            : 'border-slate-200 bg-white text-slate-600'
+                        }`}
+                      >
+                        Permanent
+                      </button>
+                    </div>
+
+                    {rustMode === 'TEMPORARY' && (
+                      <div className="grid grid-cols-2 gap-2">
+                        <label className="text-[11px] font-semibold text-slate-600">
+                          From
+                          <input
+                            type="date"
+                            value={rustFrom}
+                            onChange={(e) => setRustFrom(e.target.value)}
+                            data-testid="student-rust-from"
+                            className="mt-1 min-h-[36px] w-full rounded-xl border border-slate-200 bg-white px-2 text-xs"
+                          />
+                        </label>
+                        <label className="text-[11px] font-semibold text-slate-600">
+                          To
+                          <input
+                            type="date"
+                            value={rustTo}
+                            onChange={(e) => setRustTo(e.target.value)}
+                            data-testid="student-rust-to"
+                            className="mt-1 min-h-[36px] w-full rounded-xl border border-slate-200 bg-white px-2 text-xs"
+                          />
+                        </label>
+                      </div>
+                    )}
+
+                    <input
+                      type="text"
+                      placeholder="Reason for rustication/suspension..."
+                      value={rustReason}
+                      onChange={(e) => setRustReason(e.target.value)}
+                      data-testid="student-rust-reason"
+                      className="min-h-[38px] w-full rounded-xl border border-slate-200 bg-white px-3 text-xs outline-none focus:border-red-500"
+                    />
+
+                    {rustError && (
+                      <p className="text-xs font-semibold text-red-700">
+                        {rustError}
+                      </p>
+                    )}
+                    {rustFeedback && (
+                      <p
+                        data-testid="student-rust-success"
+                        className="text-xs font-semibold text-emerald-700"
+                      >
+                        {rustFeedback}
+                      </p>
+                    )}
+
+                    <button
+                      type="submit"
+                      disabled={rustSubmitting}
+                      data-testid="student-rust-submit"
+                      className={`inline-flex min-h-[36px] items-center justify-center rounded-xl px-3.5 text-xs font-bold text-white disabled:opacity-50 ${
+                        rustMode === 'PERMANENT'
+                          ? 'bg-red-600 hover:bg-red-700'
+                          : 'bg-amber-600 hover:bg-amber-700'
+                      }`}
+                    >
+                      {rustSubmitting
+                        ? 'Saving...'
+                        : rustMode === 'PERMANENT'
+                        ? 'Confirm Permanent Rustication'
+                        : 'Apply Temporary Suspension'}
+                    </button>
+                  </form>
+                </section>
+              )}
 
               {/* Fee Status Gate */}
               <section className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-4">

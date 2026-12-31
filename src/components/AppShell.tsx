@@ -12,6 +12,9 @@ import {
   GraduationCap,
   ClipboardList,
   BookOpen,
+  UserCheck,
+  Megaphone,
+  Settings,
 } from 'lucide-react';
 
 interface AppShellProps {
@@ -51,10 +54,10 @@ function getNavItemsForRole(role?: string): NavItem[] {
     default:
       return [
         { href: '/dashboard', label: 'Home', icon: LayoutDashboard },
-        { href: '/clerk', label: 'Clerk Desk', icon: ClipboardList },
-        { href: '/attendance', label: 'Attendance', icon: CheckSquare },
+        { href: '/staff', label: 'Staff', icon: UserCheck },
         { href: '/students', label: 'Students', icon: Users },
-        { href: '/marks', label: 'Marks & PDF', icon: FileSpreadsheet },
+        { href: '/notices', label: 'Notices', icon: Megaphone },
+        { href: '/settings', label: 'Settings', icon: Settings },
       ];
   }
 }

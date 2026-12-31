@@ -68,7 +68,19 @@ export const createNoticeSchema = z.object({
   title: z.string().trim().min(1, 'Title is required').max(200),
   body: z.string().trim().min(1, 'Body is required').max(4000),
   targetClassId: z.string().uuid().optional().nullable(),
+  targetStudentId: z.string().uuid().optional().nullable(),
+  targetUserId: z.string().uuid().optional().nullable(),
   category: z.enum(['ROUTINE', 'EXECUTIVE']).optional(),
+  priority: z.enum(['INFO', 'IMPORTANT', 'URGENT']).optional(),
+  audience: z
+    .enum([
+      'ALL_SCHOOL',
+      'SPECIFIC_CLASS',
+      'STAFF_ONLY',
+      'SPECIFIC_STUDENT',
+      'SPECIFIC_PARENT',
+    ])
+    .optional(),
 });
 
 export const resetPinSchema = z.object({
@@ -120,3 +132,51 @@ export const staffAttendanceUpsertSchema = z.object({
     )
     .min(1, 'At least one staff attendance entry is required'),
 });
+
+export const studentRusticationSchema = z.object({
+  mode: z.enum(['TEMPORARY', 'PERMANENT', 'REINSTATE']),
+  from: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'Start date must be YYYY-MM-DD')
+    .optional()
+    .nullable(),
+  to: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'End date must be YYYY-MM-DD')
+    .optional()
+    .nullable(),
+  reason: z.string().trim().max(500).optional().nullable(),
+});
+
+export const staffDisciplineSchema = z.object({
+  mode: z.enum(['SUSPEND', 'DISMISS', 'REINSTATE']),
+  from: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'Start date must be YYYY-MM-DD')
+    .optional()
+    .nullable(),
+  to: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'End date must be YYYY-MM-DD')
+    .optional()
+    .nullable(),
+  reason: z.string().trim().max(500).optional().nullable(),
+});
+
+export const createPraiseSchema = z
+  .object({
+    recipientType: z.enum(['STUDENT', 'TEACHER']),
+    studentId: z.string().uuid().optional().nullable(),
+    userId: z.string().uuid().optional().nullable(),
+    title: z.string().trim().min(2, 'Title is required').max(120),
+    message: z.string().trim().min(2, 'Message is required').max(1000),
+  })
+  .refine(
+    (data) =>
+      (data.recipientType === 'STUDENT' && Boolean(data.studentId)) ||
+      (data.recipientType === 'TEACHER' && Boolean(data.userId)),
+    {
+      message:
+        'studentId is required for STUDENT praise and userId is required for TEACHER praise',
+    }
+  );

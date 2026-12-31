@@ -33,6 +33,7 @@ export async function GET(
 
   const payload = await buildStudentDashboardPayload(user.schoolId, studentId, {
     includeFeeStatus: true,
+    parentUserId: user.userId,
   });
 
   if (!payload) {
