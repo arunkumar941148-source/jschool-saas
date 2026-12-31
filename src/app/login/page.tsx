@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useState } from 'react';
-import { useRouter } from 'next/navigation';
 import {
   GraduationCap,
   Lock,
@@ -20,7 +19,6 @@ const DEMO_CODES = [
 ];
 
 export default function LoginPage() {
-  const router = useRouter();
   const [loginCode, setLoginCode] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -44,7 +42,8 @@ export default function LoginPage() {
         setLoading(false);
         return;
       }
-      router.push(data.redirectTo || '/');
+      setLoading(false);
+      window.location.assign(data.redirectTo || '/');
     } catch {
       setError('Network error. Please try again.');
       setLoading(false);

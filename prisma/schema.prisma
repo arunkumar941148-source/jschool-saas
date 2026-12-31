@@ -51,6 +51,7 @@ model School {
   parent_links        ParentStudent[]
   login_code_counters LoginCodeCounter[]
   pin_reset_audits    PinResetAudit[]
+  staff_attendances   StaffAttendance[]
 
   @@map("schools")
 }
@@ -70,15 +71,17 @@ model User {
   created_at      DateTime @default(now())
   updated_at      DateTime @updatedAt
 
-  school             School          @relation(fields: [school_id], references: [id], onDelete: Cascade)
-  homeroom_classes   Class[]         @relation("ClassTeacher")
-  taught_subjects    Subject[]       @relation("SubjectTeacher")
-  marked_attendances Attendance[]    @relation("MarkedBy")
-  created_notices    Notice[]        @relation("NoticeAuthor")
-  student_profile    Student?        @relation("StudentUser")
-  children_links     ParentStudent[] @relation("ParentLinks")
-  pin_resets_target  PinResetAudit[] @relation("PinResetTarget")
-  pin_resets_actor   PinResetAudit[] @relation("PinResetActor")
+  school                   School            @relation(fields: [school_id], references: [id], onDelete: Cascade)
+  homeroom_classes         Class[]           @relation("ClassTeacher")
+  taught_subjects          Subject[]         @relation("SubjectTeacher")
+  marked_attendances       Attendance[]      @relation("MarkedBy")
+  staff_attendances        StaffAttendance[] @relation("StaffAttendanceUser")
+  marked_staff_attendances StaffAttendance[] @relation("StaffAttendanceMarkedBy")
+  created_notices          Notice[]          @relation("NoticeAuthor")
+  student_profile          Student?          @relation("StudentUser")
+  children_links           ParentStudent[]   @relation("ParentLinks")
+  pin_resets_target        PinResetAudit[]   @relation("PinResetTarget")
+  pin_resets_actor         PinResetAudit[]   @relation("PinResetActor")
 
   @@index([school_id, role])
   @@map("users")
@@ -274,4 +277,24 @@ model PinResetAudit {
 
   @@index([school_id, target_user_id])
   @@map("pin_reset_audits")
+}
+
+model StaffAttendance {
+  id         String           @id @default(uuid()) @db.Uuid
+  school_id  String           @db.Uuid
+  user_id    String           @db.Uuid
+  date       DateTime         @db.Date
+  status     AttendanceStatus
+  marked_by  String           @db.Uuid
+  created_at DateTime         @default(now())
+  updated_at DateTime         @updatedAt
+
+  school School @relation(fields: [school_id], references: [id], onDelete: Cascade)
+  user   User   @relation("StaffAttendanceUser", fields: [user_id], references: [id], onDelete: Cascade)
+  marker User   @relation("StaffAttendanceMarkedBy", fields: [marked_by], references: [id], onDelete: Restrict)
+
+  @@unique([school_id, user_id, date])
+  @@index([school_id, date])
+  @@index([school_id, user_id, date])
+  @@map("staff_attendance")
 }

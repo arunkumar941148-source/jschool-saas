@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { AppShell } from '@/components/AppShell';
+import { StaffAttendanceCard } from '@/components/StaffAttendanceCard';
 import {
   Users,
   FileSpreadsheet,
@@ -219,11 +220,11 @@ export default function ClerkDashboardPage() {
               Admin Clerk Operations Desk
             </h1>
             <p className="text-sm text-slate-500">
-              Admissions, Parent/Student login codes, PIN resets, draft marks, and routine notices.
+              Admissions, staff attendance, Parent/Student login codes, PIN resets, draft marks, and routine notices.
             </p>
           </div>
           <span className="inline-flex w-fit items-center rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600">
-            Attendance: View Only &bull; Publish / Settings: Owner Only
+            Student Attendance: View Only &bull; Publish / Settings: Owner Only
           </span>
         </div>
 
@@ -277,6 +278,9 @@ export default function ClerkDashboardPage() {
             </div>
           </Link>
         </div>
+
+        {/* Daily Staff Attendance Marking Grid (ADMIN_CLERK) */}
+        <StaffAttendanceCard />
 
         {/* One-Time Reset PIN Slip */}
         {resetSlip && (

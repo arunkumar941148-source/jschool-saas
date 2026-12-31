@@ -8,6 +8,8 @@ import {
 import { prisma } from '@/lib/prisma';
 import { allocateNextLoginCode } from '@/lib/codes';
 import { createStaffSchema, updateStaffSchema } from '@/lib/validation';
+import { calculateAttendancePercentage } from '@/lib/calculations';
+import { getAcademicYearDateRange } from '@/lib/academicYear';
 
 export async function GET() {
   const { user, errorResponse } = await requireAuth([
@@ -16,27 +18,88 @@ export async function GET() {
   ]);
   if (errorResponse) return errorResponse;
 
-  const staff = await prisma.user.findMany({
-    where: {
-      school_id: user.schoolId,
-      role: {
-        in: [UserRole.SCHOOL_OWNER, UserRole.ADMIN_CLERK, UserRole.TEACHER],
-      },
-    },
-    select: {
-      id: true,
-      login_code: true,
-      full_name: true,
-      email: true,
-      phone: true,
-      role: true,
-      is_active: true,
-      created_at: true,
-    },
-    orderBy: [{ role: 'asc' }, { login_code: 'asc' }],
+  const school = await prisma.school.findUnique({
+    where: { id: user.schoolId },
+    select: { academic_year: true },
   });
+  const { startDate, endDate } = getAcademicYearDateRange(
+    school?.academic_year ?? '2026-27'
+  );
 
-  return NextResponse.json({ staff });
+  const [staff, attendanceRows] = await Promise.all([
+    prisma.user.findMany({
+      where: {
+        school_id: user.schoolId,
+        role: {
+          in: [UserRole.SCHOOL_OWNER, UserRole.ADMIN_CLERK, UserRole.TEACHER],
+        },
+      },
+      select: {
+        id: true,
+        login_code: true,
+        full_name: true,
+        email: true,
+        phone: true,
+        role: true,
+        is_active: true,
+        created_at: true,
+        homeroom_classes: {
+          select: { id: true, name: true, section: true },
+          orderBy: [{ name: 'asc' }, { section: 'asc' }],
+        },
+      },
+      orderBy: [{ role: 'asc' }, { login_code: 'asc' }],
+    }),
+    prisma.staffAttendance.findMany({
+      where: {
+        school_id: user.schoolId,
+        date: { gte: startDate, lte: endDate },
+      },
+      select: { user_id: true, status: true },
+    }),
+  ]);
+
+  const attMap = new Map<
+    string,
+    { present: number; absent: number; leave: number; total: number }
+  >();
+  for (const row of attendanceRows) {
+    const stat = attMap.get(row.user_id) ?? {
+      present: 0,
+      absent: 0,
+      leave: 0,
+      total: 0,
+    };
+    stat.total++;
+    if (row.status === 'PRESENT') stat.present++;
+    else if (row.status === 'ABSENT') stat.absent++;
+    else if (row.status === 'LEAVE') stat.leave++;
+    attMap.set(row.user_id, stat);
+  }
+
+  return NextResponse.json({
+    staff: staff.map((s) => {
+      const stat = attMap.get(s.id) ?? {
+        present: 0,
+        absent: 0,
+        leave: 0,
+        total: 0,
+      };
+      return {
+        ...s,
+        assigned_classes: s.homeroom_classes.map(
+          (c) => `${c.name} - ${c.section}`
+        ),
+        attendance: {
+          ytdPct: calculateAttendancePercentage(stat.present, stat.total),
+          presentDays: stat.present,
+          absentDays: stat.absent,
+          leaveDays: stat.leave,
+          totalDays: stat.total,
+        },
+      };
+    }),
+  });
 }
 
 export async function POST(req: NextRequest) {

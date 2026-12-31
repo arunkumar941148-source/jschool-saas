@@ -106,3 +106,17 @@ export const updateStaffSchema = z.object({
   role: z.enum(['ADMIN_CLERK', 'TEACHER']).optional(),
   isActive: z.boolean().optional(),
 });
+
+export const staffAttendanceUpsertSchema = z.object({
+  date: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be in YYYY-MM-DD format'),
+  entries: z
+    .array(
+      z.object({
+        userId: z.string().uuid('Valid userId is required'),
+        status: z.enum(['PRESENT', 'ABSENT', 'LEAVE']),
+      })
+    )
+    .min(1, 'At least one staff attendance entry is required'),
+});

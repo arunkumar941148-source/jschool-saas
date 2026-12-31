@@ -345,6 +345,80 @@ async function main() {
     });
   }
 
+  // Ensure 2 students have <75% YTD attendance so Principal low-attendance alerts are populated
+  const lowAttendanceAdmNos = ['GSA-6A-003', 'GSA-7A-003'];
+  const lowStudents = allStudents.filter((s) =>
+    lowAttendanceAdmNos.includes(s.admissionNo)
+  );
+  for (const st of lowStudents) {
+    const today = new Date();
+    const datesToMarkAbsent: Date[] = [];
+    for (let d = 1; d <= 12; d++) {
+      datesToMarkAbsent.push(
+        new Date(
+          Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - d)
+        )
+      );
+    }
+    await prisma.attendance.updateMany({
+      where: {
+        school_id: gsaSchool.id,
+        student_id: st.id,
+        date: { in: datesToMarkAbsent },
+      },
+      data: { status: AttendanceStatus.ABSENT },
+    });
+  }
+
+  // 6b. 30 Days of Staff Attendance (marked by clerk; GSAT02 intentionally <75% YTD for alerts)
+  const existingStaffAttCount = await prisma.staffAttendance.count({
+    where: { school_id: gsaSchool.id },
+  });
+
+  if (existingStaffAttCount === 0) {
+    const today = new Date();
+    const staffAttRecords: Array<{
+      school_id: string;
+      user_id: string;
+      date: Date;
+      status: AttendanceStatus;
+      marked_by: string;
+    }> = [];
+
+    const staffList = [
+      { id: clerk.id, absentDays: new Set([14]), leaveDays: new Set<number>() },
+      { id: teacher1.id, absentDays: new Set([5]), leaveDays: new Set([18]) },
+      {
+        id: teacher2.id,
+        absentDays: new Set([2, 4, 7, 10, 13, 16, 19, 22]),
+        leaveDays: new Set([9, 25]),
+      },
+    ];
+
+    for (let d = 1; d <= 30; d++) {
+      const date = new Date(
+        Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - d)
+      );
+      for (const s of staffList) {
+        let status: AttendanceStatus = AttendanceStatus.PRESENT;
+        if (s.absentDays.has(d)) status = AttendanceStatus.ABSENT;
+        else if (s.leaveDays.has(d)) status = AttendanceStatus.LEAVE;
+        staffAttRecords.push({
+          school_id: gsaSchool.id,
+          user_id: s.id,
+          date,
+          status,
+          marked_by: clerk.id,
+        });
+      }
+    }
+
+    await prisma.staffAttendance.createMany({
+      data: staffAttRecords,
+      skipDuplicates: true,
+    });
+  }
+
   // 7. Published Exam: Mid-Term 2026-27 + Complete Marks
   const exam = await prisma.exam.upsert({
     where: {
