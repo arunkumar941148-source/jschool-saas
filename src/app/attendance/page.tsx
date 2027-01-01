@@ -96,19 +96,18 @@ function AttendanceContent() {
 
   useEffect(() => {
     async function init() {
-      const [meRes, clsRes] = await Promise.all([
-        fetch('/api/auth/me'),
-        fetch('/api/classes'),
-      ]);
+      const meRes = await fetch('/api/auth/me');
       if (meRes.status === 401) {
         router.push('/login');
         return;
       }
       const me = await meRes.json();
       if (me.user.role === 'PARENT' || me.user.role === 'STUDENT') {
-        router.push(me.homeRoute || '/login');
+        // Full replace clears unauthorized route state in Next.js 16 cacheComponents
+        window.location.replace(me.homeRoute || '/login');
         return;
       }
+      const clsRes = await fetch('/api/classes');
       const cls = await clsRes.json();
       setSchool(me.school);
       setUser(me.user);
