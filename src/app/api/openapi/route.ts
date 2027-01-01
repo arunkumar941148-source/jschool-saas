@@ -4,9 +4,9 @@ const openApiSpec = {
   openapi: '3.0.3',
   info: {
     title: 'JSchool SaaS API',
-    version: '2.5.0',
+    version: '2.6.0',
     description:
-      'Multi-tenant School Management SaaS API (v2.5) with unified login_code authentication, role-driven dashboards (SUPER_ADMIN, SCHOOL_OWNER, ADMIN_CLERK, TEACHER, PARENT, STUDENT), Principal Dashboard v3.0 (Today-first KPIs, staff search/filters, staff discipline, student rustication, in-place Quick Praise modal, multi-level notices with owner delete, logout confirmation), atomic CSV import, PIN reset audits, attendance, exams & marks, and PDF/ZIP export.',
+      'Multi-tenant School Management SaaS API (v2.6) with unified login_code authentication, role-driven dashboards, Principal Control Room (edit/delete notices, unified Requests & Exam Approvals inbox with send-back notes, staff search/filters, staff discipline, student rustication, Quick Praise modal), Redis login & write-endpoint rate limiting, security headers, atomic CSV import with pre-hashed PINs, PIN reset audits, attendance, exams & marks, and PDF/ZIP export.',
   },
   servers: [{ url: '/', description: 'Current server' }],
   components: {
