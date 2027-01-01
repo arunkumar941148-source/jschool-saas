@@ -12,7 +12,6 @@ import {
   ClipboardCheck,
   Send,
   AlertCircle,
-  Sparkles,
   Settings,
   FileText,
   MessageSquare,
@@ -375,43 +374,18 @@ export default function RequestsPage() {
         </div>
       )}
 
-      {/* Sleek Hero Header */}
-      <div className="mb-6 flex flex-col justify-between gap-4 rounded-3xl border border-slate-200/80 bg-gradient-to-br from-slate-900 via-slate-900 to-teal-950 p-6 text-white shadow-[0_10px_30px_-15px_rgba(15,23,42,0.45)] sm:flex-row sm:items-center">
-        <div>
-          <p className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest text-teal-300">
-            <Sparkles className="h-3.5 w-3.5" />
-            Principal Control Center
-          </p>
-          <h1 className="mt-1 text-2xl font-extrabold tracking-tight sm:text-3xl">
-            Requests &amp; Approvals
-          </h1>
-          <p className="mt-1 max-w-xl text-sm text-slate-300">
-            {ticketingEnabled
-              ? 'Approve unpublished exam results and triage school requests, complaints, leave notes, and document requests in one unified workspace.'
-              : 'Review marks completion and approve draft exams for publication.'}
-          </p>
-        </div>
-
-        <div className="flex shrink-0 items-center gap-3">
-          <div className="rounded-2xl border border-white/15 bg-white/10 px-4 py-2.5 text-center backdrop-blur-sm">
-            <p className="text-xl font-extrabold leading-none text-white">
-              {pendingExams.length}
-            </p>
-            <p className="mt-1 text-[10px] font-bold uppercase tracking-wider text-teal-200">
-              Pending Exams
-            </p>
-          </div>
-          {ticketingEnabled && (
-            <div className="rounded-2xl border border-white/15 bg-white/10 px-4 py-2.5 text-center backdrop-blur-sm">
-              <p className="text-xl font-extrabold leading-none text-white">
-                {counts.OPEN}
-              </p>
-              <p className="mt-1 text-[10px] font-bold uppercase tracking-wider text-teal-200">
-                Open Tickets
-              </p>
-            </div>
-          )}
-        </div>
+      <div className="mb-6">
+        <p className="text-[11px] font-bold uppercase tracking-wider text-teal-600">
+          Principal Control Center
+        </p>
+        <h1 className="text-xl font-extrabold tracking-tight text-slate-900 sm:text-2xl">
+          Requests &amp; Approvals
+        </h1>
+        <p className="text-xs text-slate-500">
+          {ticketingEnabled
+            ? 'Approve unpublished exam results and triage school requests, complaints, leave notes, and document requests.'
+            : 'Review marks completion and approve draft exams for publication.'}
+        </p>
       </div>
 
       {/* Subtle hint when general ticketing is disabled */}
