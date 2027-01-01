@@ -13,6 +13,7 @@ import {
   updateNoticeSchema,
   createRequestSchema,
   updateRequestSchema,
+  sendBackExamSchema,
 } from '../validation';
 
 const VALID_UUID_1 = '11111111-1111-4111-8111-111111111111';
@@ -559,6 +560,32 @@ describe('validation schemas', () => {
       ).toBe(true);
       expect(updateRequestSchema.safeParse({ status: 'IN_REVIEW' }).success).toBe(true);
       expect(updateRequestSchema.safeParse({ status: 'CLOSED' }).success).toBe(false);
+    });
+  });
+
+  describe('sendBackExamSchema', () => {
+    it('validates examId, literal SEND_BACK action, and non-empty reviewNote', () => {
+      expect(
+        sendBackExamSchema.safeParse({
+          examId: VALID_UUID_1,
+          action: 'SEND_BACK',
+          reviewNote: 'Missing Class 7 Science marks.',
+        }).success
+      ).toBe(true);
+      expect(
+        sendBackExamSchema.safeParse({
+          examId: VALID_UUID_1,
+          action: 'SEND_BACK',
+          reviewNote: ' ',
+        }).success
+      ).toBe(false);
+      expect(
+        sendBackExamSchema.safeParse({
+          examId: 'not-a-uuid',
+          action: 'SEND_BACK',
+          reviewNote: 'Valid note',
+        }).success
+      ).toBe(false);
     });
   });
 });

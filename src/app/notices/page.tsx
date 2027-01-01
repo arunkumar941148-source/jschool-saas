@@ -76,6 +76,7 @@ export default function NoticesPage() {
     code: string;
     enable_ticketing?: boolean;
   } | null>(null);
+  const [pendingApprovalsCount, setPendingApprovalsCount] = useState(0);
   const [user, setUser] = useState<{
     fullName: string;
     role: string;
@@ -130,6 +131,7 @@ export default function NoticesPage() {
     ]);
     setSchool(me.school);
     setUser(me.user);
+    setPendingApprovalsCount(Number(me.pendingApprovalsCount ?? 0));
     setNotices(nData.notices || []);
     setClasses(cData.classes || []);
     setStudents(sData.students || []);
@@ -226,6 +228,7 @@ export default function NoticesPage() {
       userRole={user?.role}
       userLoginCode={user?.loginCode}
       enableTicketing={school?.enable_ticketing}
+      pendingApprovalsCount={pendingApprovalsCount}
     >
       <div className="mb-6">
         <p className="text-[11px] font-bold uppercase tracking-wider text-orange-600">

@@ -1295,17 +1295,23 @@ test.describe('JSchool SaaS v2.2 E2E Suite', () => {
     expect(animName).toContain('jschool-fade-in-up');
   });
 
-  test('26. Pending Exam Approvals on /dashboard & draft exams hidden from parent/student', async ({
+  test('26. Unified Exam Approvals in /requests (Send Back, Approve & Publish modal, nav badge, RBAC & tenant isolation)', async ({
     page,
     playwright,
   }) => {
     const ownerCtx = await playwright.request.newContext({ baseURL: 'http://localhost:3000' });
+    const clerkCtx = await playwright.request.newContext({ baseURL: 'http://localhost:3000' });
+    const teacherCtx = await playwright.request.newContext({ baseURL: 'http://localhost:3000' });
     const parentCtx = await playwright.request.newContext({ baseURL: 'http://localhost:3000' });
     const studentCtx = await playwright.request.newContext({ baseURL: 'http://localhost:3000' });
+    const owner2Ctx = await playwright.request.newContext({ baseURL: 'http://localhost:3000' });
 
     await ownerCtx.post('/api/auth/login', { data: { loginCode: 'GSAO01', password: 'Demo@1234' } });
+    await clerkCtx.post('/api/auth/login', { data: { loginCode: 'GSAC01', password: 'Demo@1234' } });
+    await teacherCtx.post('/api/auth/login', { data: { loginCode: 'GSAT01', password: 'Demo@1234' } });
     await parentCtx.post('/api/auth/login', { data: { loginCode: 'GSAP01', password: '123456' } });
     await studentCtx.post('/api/auth/login', { data: { loginCode: 'GSAS01', password: '123456' } });
+    await owner2Ctx.post('/api/auth/login', { data: { loginCode: 'SPR02O01', password: 'Demo@1234' } });
 
     const examName = `E2E Draft Exam ${Date.now()}`;
     const createRes = await ownerCtx.post('/api/exams', {
@@ -1314,36 +1320,87 @@ test.describe('JSchool SaaS v2.2 E2E Suite', () => {
     expect(createRes.status()).toBe(201);
     const { exam } = await createRes.json();
 
-    // Draft exam must NOT appear to PARENT or STUDENT
-    const parentBefore = await (await parentCtx.get('/api/exams')).json();
-    const studentBefore = await (await studentCtx.get('/api/exams')).json();
-    expect(parentBefore.exams.some((e: { id: string }) => e.id === exam.id)).toBe(false);
-    expect(studentBefore.exams.some((e: { id: string }) => e.id === exam.id)).toBe(false);
+    try {
+      // Draft exam must NOT appear to PARENT or STUDENT
+      const parentBefore = await (await parentCtx.get('/api/exams')).json();
+      const studentBefore = await (await studentCtx.get('/api/exams')).json();
+      expect(parentBefore.exams.some((e: { id: string }) => e.id === exam.id)).toBe(false);
+      expect(studentBefore.exams.some((e: { id: string }) => e.id === exam.id)).toBe(false);
 
-    // Owner publishes directly via /dashboard Pending Exam Approvals card
-    await page.goto('/login');
-    await page.getByTestId('login-code-input').fill('GSAO01');
-    await page.getByTestId('login-password-input').fill('Demo@1234');
-    await page.getByTestId('login-submit').click();
-    await expect(page).toHaveURL(/\/dashboard/);
+      // RBAC 403 for non-owner roles & 404 cross-tenant on publish/send-back
+      for (const ctx of [clerkCtx, teacherCtx, parentCtx, studentCtx]) {
+        expect(
+          (await ctx.patch('/api/exams', { data: { examId: exam.id, isPublished: true } })).status()
+        ).toBe(403);
+        expect(
+          (
+            await ctx.patch('/api/exams', {
+              data: { examId: exam.id, action: 'SEND_BACK', reviewNote: 'Unauthorized probe' },
+            })
+          ).status()
+        ).toBe(403);
+      }
+      expect(
+        (
+          await owner2Ctx.patch('/api/exams', {
+            data: { examId: exam.id, action: 'SEND_BACK', reviewNote: 'Cross-tenant probe' },
+          })
+        ).status()
+      ).toBe(404);
 
-    const publishBtn = page.getByTestId(`publish-exam-${exam.id}`);
-    await expect(publishBtn).toBeVisible();
-    await publishBtn.click();
-    await expect(publishBtn).toHaveCount(0);
+      // Owner logs in: standalone Pending Exam Approvals card MUST be gone from /dashboard
+      await page.goto('/login');
+      await page.getByTestId('login-code-input').fill('GSAO01');
+      await page.getByTestId('login-password-input').fill('Demo@1234');
+      await page.getByTestId('login-submit').click();
+      await expect(page).toHaveURL(/\/dashboard/);
 
-    // Now visible to PARENT and STUDENT
-    const parentAfter = await (await parentCtx.get('/api/exams')).json();
-    const studentAfter = await (await studentCtx.get('/api/exams')).json();
-    expect(parentAfter.exams.some((e: { id: string }) => e.id === exam.id)).toBe(true);
-    expect(studentAfter.exams.some((e: { id: string }) => e.id === exam.id)).toBe(true);
+      await expect(page.getByTestId('pending-exams-card')).toHaveCount(0);
+      await expect(page.getByTestId('requests-nav-badge')).toBeVisible();
 
-    // Unpublish so Mid-Term remains the primary demo published exam
-    await ownerCtx.patch('/api/exams', { data: { examId: exam.id, isPublished: false } });
+      // Open /requests -> Approvals tab -> verify marks summary card
+      await page.locator('header nav').getByRole('link', { name: /Requests/ }).click();
+      await expect(page).toHaveURL(/\/requests/);
+      await page.getByTestId('requests-tab-approvals').click();
 
-    await ownerCtx.dispose();
-    await parentCtx.dispose();
-    await studentCtx.dispose();
+      const card = page.getByTestId(`exam-approval-card-${exam.id}`);
+      await expect(card).toBeVisible();
+      await expect(card).toContainText(examName);
+      await expect(card).toContainText('Marks Completion');
+
+      // Send Back with feedback note
+      await card.getByTestId('send-back-exam-btn').click();
+      await expect(page.getByTestId('send-back-exam-modal')).toBeVisible();
+      await page.getByTestId('send-back-note-input').fill('Please verify Class 6-A Science marks.');
+      await page.getByTestId('confirm-send-back-exam-btn').click();
+      await expect(page.getByTestId('requests-toast')).toContainText(examName);
+      await expect(card).toContainText('Sent Back');
+      await expect(card).toContainText('Please verify Class 6-A Science marks.');
+
+      // Approve & Publish via confirmation modal
+      await card.getByTestId('approve-publish-exam-btn').click();
+      await expect(page.getByTestId('approve-exam-modal')).toBeVisible();
+      await page.getByTestId('confirm-approve-exam-btn').click();
+      await expect(page.getByTestId('requests-toast')).toContainText('approved and published');
+      await expect(card).toHaveCount(0);
+
+      // Now visible to PARENT and STUDENT
+      const parentAfter = await (await parentCtx.get('/api/exams')).json();
+      const studentAfter = await (await studentCtx.get('/api/exams')).json();
+      expect(parentAfter.exams.some((e: { id: string }) => e.id === exam.id)).toBe(true);
+      expect(studentAfter.exams.some((e: { id: string }) => e.id === exam.id)).toBe(true);
+    } finally {
+      // Unpublish so Mid-Term remains the primary demo published exam
+      await ownerCtx.patch('/api/exams', { data: { examId: exam.id, isPublished: false } });
+      await Promise.all([
+        ownerCtx.dispose(),
+        clerkCtx.dispose(),
+        teacherCtx.dispose(),
+        parentCtx.dispose(),
+        studentCtx.dispose(),
+        owner2Ctx.dispose(),
+      ]);
+    }
   });
 
   test('27. Multi-level audience notice scoping (SPECIFIC_CLASS, SPECIFIC_STUDENT, SPECIFIC_PARENT) & clerk limits', async ({
@@ -1644,42 +1701,66 @@ test.describe('JSchool SaaS v2.2 E2E Suite', () => {
     await studentCtx.dispose();
   });
 
-  test('31. /settings toggles Requests nav visibility & GET /api/staff query filters work', async ({
+  test('31. /settings enable_ticketing=false keeps /requests Approvals accessible, hides ticket tabs & RaiseRequestPanel', async ({
     page,
     playwright,
   }) => {
     const ownerCtx = await playwright.request.newContext({ baseURL: 'http://localhost:3000' });
     await ownerCtx.post('/api/auth/login', { data: { loginCode: 'GSAO01', password: 'Demo@1234' } });
 
-    // Query filtering API
-    const teachersRes = await (
-      await ownerCtx.get('/api/staff?q=GSAT01&role=TEACHER&status=ACTIVE')
-    ).json();
-    expect(teachersRes.staff).toHaveLength(1);
-    expect(teachersRes.staff[0].login_code).toBe('GSAT01');
+    try {
+      // Query filtering API
+      const teachersRes = await (
+        await ownerCtx.get('/api/staff?q=GSAT01&role=TEACHER&status=ACTIVE')
+      ).json();
+      expect(teachersRes.staff).toHaveLength(1);
+      expect(teachersRes.staff[0].login_code).toBe('GSAT01');
 
-    const clerksRes = await (await ownerCtx.get('/api/staff?role=ADMIN_CLERK')).json();
-    expect(clerksRes.staff.every((s: { role: string }) => s.role === 'ADMIN_CLERK')).toBe(true);
+      const clerksRes = await (await ownerCtx.get('/api/staff?role=ADMIN_CLERK')).json();
+      expect(clerksRes.staff.every((s: { role: string }) => s.role === 'ADMIN_CLERK')).toBe(true);
 
-    // Toggle Ticketing OFF & back ON via /settings UI
-    await page.goto('/login');
-    await page.getByTestId('login-code-input').fill('GSAO01');
-    await page.getByTestId('login-password-input').fill('Demo@1234');
-    await page.getByTestId('login-submit').click();
-    await expect(page).toHaveURL(/\/dashboard/);
+      // Toggle Ticketing OFF via /settings UI
+      await page.goto('/login');
+      await page.getByTestId('login-code-input').fill('GSAO01');
+      await page.getByTestId('login-password-input').fill('Demo@1234');
+      await page.getByTestId('login-submit').click();
+      await expect(page).toHaveURL(/\/dashboard/);
 
-    await page.goto('/settings');
-    await expect(page.locator('header nav')).toContainText('Requests');
-    await page.getByTestId('flag-toggle-enableTicketing').click();
-    await expect(page.getByTestId('flag-toggle-enableTicketing')).toContainText('OFF');
-    await expect(page.locator('header nav')).not.toContainText('Requests');
+      await page.goto('/settings');
+      await expect(page.locator('header nav')).toContainText('Requests');
+      await page.getByTestId('flag-toggle-enableTicketing').click();
+      await expect(page.getByTestId('flag-toggle-enableTicketing')).toContainText('OFF');
+      // Principal must ALWAYS retain access to /requests for Exam Approvals
+      await expect(page.locator('header nav')).toContainText('Requests');
 
-    // Restore ON
-    await page.getByTestId('flag-toggle-enableTicketing').click();
-    await expect(page.getByTestId('flag-toggle-enableTicketing')).toContainText('ON');
-    await expect(page.locator('header nav')).toContainText('Requests');
+      // Navigate to /requests: Approvals renders cleanly, ticket tabs hidden, subtle hint visible
+      await page.goto('/requests');
+      await expect(page.getByTestId('ticketing-disabled-hint')).toBeVisible();
+      await expect(page.getByTestId('requests-tab-approvals')).toBeVisible();
+      await expect(page.getByTestId('exam-approvals-panel')).toBeVisible();
+      await expect(page.getByTestId('requests-tab-complaint')).toHaveCount(0);
+      await expect(page.getByTestId('requests-tab-leave')).toHaveCount(0);
+      await expect(page.getByTestId('requests-tab-suggestion')).toHaveCount(0);
+      await expect(page.getByTestId('requests-tab-document_request')).toHaveCount(0);
 
-    await ownerCtx.dispose();
+      // Verify RaiseRequestPanel is hidden for STUDENT when ticketing is OFF
+      await page.getByTestId('logout-btn').click();
+      await page.getByTestId('confirm-logout-btn').click();
+      await expect(page).toHaveURL(/\/login/);
+      await page.waitForLoadState('networkidle');
+      await page.getByTestId('login-code-input').fill('GSAS01');
+      await page.getByTestId('login-password-input').fill('123456');
+      await page.getByTestId('login-submit').click();
+      await expect(page).toHaveURL(/\/student/);
+      await page.waitForLoadState('networkidle');
+      await expect(page.getByTestId('raise-request-panel')).toHaveCount(0);
+
+      // Restore ON via API
+      await ownerCtx.patch('/api/school/settings', { data: { enableTicketing: true } });
+    } finally {
+      await ownerCtx.patch('/api/school/settings', { data: { enableTicketing: true } });
+      await ownerCtx.dispose();
+    }
   });
 
   test('32. Security guards: unauthenticated 401 and malformed UUID 400 checks', async ({

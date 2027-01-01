@@ -24,6 +24,7 @@ export default function SettingsPage() {
     loginCode?: string;
   } | null>(null);
   const [school, setSchool] = useState<SchoolSettings | null>(null);
+  const [pendingApprovalsCount, setPendingApprovalsCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [togglingFlag, setTogglingFlag] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -45,6 +46,7 @@ export default function SettingsPage() {
     const data = await settingsRes.json();
     setUser(me.user);
     setSchool(data.school);
+    setPendingApprovalsCount(Number(me.pendingApprovalsCount ?? 0));
     setLoading(false);
   }
 
@@ -93,6 +95,7 @@ export default function SettingsPage() {
       userRole={user?.role}
       userLoginCode={user?.loginCode}
       enableTicketing={school?.enable_ticketing}
+      pendingApprovalsCount={pendingApprovalsCount}
     >
       <div className="mb-6">
         <p className="text-[11px] font-bold uppercase tracking-wider text-orange-600">

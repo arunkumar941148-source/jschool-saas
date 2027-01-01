@@ -25,6 +25,14 @@ export async function GET() {
     return NextResponse.json({ error: 'School not found' }, { status: 404 });
   }
 
+  const isOwner =
+    user.role === 'SCHOOL_OWNER' || user.role === 'SUPER_ADMIN';
+  const pendingApprovalsCount = isOwner
+    ? await prisma.exam.count({
+        where: { school_id: user.schoolId, is_published: false },
+      })
+    : 0;
+
   return NextResponse.json({
     user: {
       userId: user.userId,
@@ -36,5 +44,6 @@ export async function GET() {
     },
     school,
     homeRoute: getHomeRouteForRole(user.role),
+    ...(isOwner ? { pendingApprovalsCount } : {}),
   });
 }

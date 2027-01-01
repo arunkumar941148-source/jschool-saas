@@ -249,9 +249,9 @@ const openApiSpec = {
       post: { tags: ['Attendance'], summary: 'Mark attendance (OWNER/SUPER_ADMIN/assigned TEACHER)', security: [{ cookieAuth: [] }], responses: { '200': { description: 'OK' } } },
     },
     '/api/exams': {
-      get: { tags: ['Exams'], summary: 'List exams (unpublished hidden from PARENT/STUDENT)', security: [{ cookieAuth: [] }], responses: { '200': { description: 'OK' } } },
+      get: { tags: ['Exams'], summary: 'List exams (unpublished hidden from PARENT/STUDENT; ?includeSummary=true returns marks completion)', security: [{ cookieAuth: [] }], responses: { '200': { description: 'OK' } } },
       post: { tags: ['Exams'], summary: 'Create exam', security: [{ cookieAuth: [] }], responses: { '201': { description: 'Created' } } },
-      patch: { tags: ['Exams'], summary: 'Publish/unpublish exam (SCHOOL_OWNER/SUPER_ADMIN only)', security: [{ cookieAuth: [] }], responses: { '200': { description: 'OK' } } },
+      patch: { tags: ['Exams'], summary: 'Publish/unpublish or SEND_BACK exam with review note (SCHOOL_OWNER/SUPER_ADMIN only)', security: [{ cookieAuth: [] }], responses: { '200': { description: 'OK' }, '403': { description: 'Forbidden' } } },
     },
     '/api/marks': {
       get: { tags: ['Marks'], summary: 'Get marks grid (staff only)', security: [{ cookieAuth: [] }], responses: { '200': { description: 'OK' } } },

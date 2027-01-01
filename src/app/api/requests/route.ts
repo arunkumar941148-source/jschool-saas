@@ -1,8 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { RequestStatus } from '@prisma/client';
+import { RequestCategory, RequestStatus } from '@prisma/client';
 import { getParentLinkedStudentIds, requireAuth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { createRequestSchema } from '@/lib/validation';
+
+const VALID_CATEGORIES = new Set<string>([
+  'LEAVE',
+  'COMPLAINT',
+  'SUGGESTION',
+  'DOCUMENT_REQUEST',
+  'OTHER',
+]);
 
 export async function GET(req: NextRequest) {
   const { user, errorResponse } = await requireAuth();
@@ -22,14 +30,20 @@ export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const statusParam = searchParams.get('status')?.trim().toUpperCase() ?? '';
   const roleParam = searchParams.get('role')?.trim().toUpperCase() ?? '';
+  const categoryParam = searchParams.get('category')?.trim().toUpperCase() ?? '';
 
   const baseWhere: Record<string, unknown> = {
     school_id: user.schoolId,
     ...(isOwner ? {} : { raised_by_id: user.userId }),
   };
 
+  const categoryFilter = VALID_CATEGORIES.has(categoryParam)
+    ? { category: categoryParam as RequestCategory }
+    : {};
+
   const filteredWhere: Record<string, unknown> = {
     ...baseWhere,
+    ...categoryFilter,
     ...(statusParam === 'OPEN' ||
     statusParam === 'IN_REVIEW' ||
     statusParam === 'RESOLVED'
@@ -44,7 +58,13 @@ export async function GET(req: NextRequest) {
       : {}),
   };
 
-  const [requests, openCount, inReviewCount, resolvedCount] = await Promise.all([
+  const [
+    requests,
+    openCount,
+    inReviewCount,
+    resolvedCount,
+    pendingApprovalsCount,
+  ] = await Promise.all([
     prisma.schoolRequest.findMany({
       where: filteredWhere,
       include: {
@@ -62,13 +82,25 @@ export async function GET(req: NextRequest) {
       orderBy: { created_at: 'desc' },
       take: 100,
     }),
-    prisma.schoolRequest.count({ where: { ...baseWhere, status: 'OPEN' } }),
-    prisma.schoolRequest.count({ where: { ...baseWhere, status: 'IN_REVIEW' } }),
-    prisma.schoolRequest.count({ where: { ...baseWhere, status: 'RESOLVED' } }),
+    prisma.schoolRequest.count({
+      where: { ...baseWhere, ...categoryFilter, status: 'OPEN' },
+    }),
+    prisma.schoolRequest.count({
+      where: { ...baseWhere, ...categoryFilter, status: 'IN_REVIEW' },
+    }),
+    prisma.schoolRequest.count({
+      where: { ...baseWhere, ...categoryFilter, status: 'RESOLVED' },
+    }),
+    isOwner
+      ? prisma.exam.count({
+          where: { school_id: user.schoolId, is_published: false },
+        })
+      : Promise.resolve(0),
   ]);
 
   return NextResponse.json({
     enabled: school.enable_ticketing,
+    pendingApprovalsCount,
     counts: {
       OPEN: openCount,
       IN_REVIEW: inReviewCount,

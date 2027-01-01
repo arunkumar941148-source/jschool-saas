@@ -220,3 +220,13 @@ export const updateRequestSchema = z.object({
   status: z.enum(['OPEN', 'IN_REVIEW', 'RESOLVED']).optional(),
   replyNote: z.string().trim().max(4000).optional().nullable(),
 });
+
+export const sendBackExamSchema = z.object({
+  examId: z.string().uuid('Invalid examId'),
+  action: z.literal('SEND_BACK'),
+  reviewNote: z
+    .string()
+    .trim()
+    .min(2, 'Please provide a short note for the clerk.')
+    .max(1000),
+});

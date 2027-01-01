@@ -99,6 +99,7 @@ export default function StaffDirectoryPage() {
     loginCode?: string;
   } | null>(null);
   const [staff, setStaff] = useState<StaffSummary[]>([]);
+  const [pendingApprovalsCount, setPendingApprovalsCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeFilter, setActiveFilter] = useState<StaffFilterPill>('ALL');
@@ -136,6 +137,7 @@ export default function StaffDirectoryPage() {
     const data = await staffRes.json();
     setSchool(me.school);
     setUser(me.user);
+    setPendingApprovalsCount(Number(me.pendingApprovalsCount ?? 0));
     setStaff(data.staff || []);
     setLoading(false);
   }
@@ -274,6 +276,7 @@ export default function StaffDirectoryPage() {
       userRole={user?.role}
       userLoginCode={user?.loginCode}
       enableTicketing={school?.enable_ticketing}
+      pendingApprovalsCount={pendingApprovalsCount}
     >
       <div className="mb-5">
         <p className="text-[11px] font-bold uppercase tracking-wider text-orange-600">

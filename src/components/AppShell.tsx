@@ -26,6 +26,7 @@ interface AppShellProps {
   userRole?: string;
   userLoginCode?: string;
   enableTicketing?: boolean;
+  pendingApprovalsCount?: number;
   children: React.ReactNode;
 }
 
@@ -33,9 +34,13 @@ interface NavItem {
   href: string;
   label: string;
   icon: React.ComponentType<{ className?: string }>;
+  badge?: number;
 }
 
-function getNavItemsForRole(role?: string, enableTicketing = false): NavItem[] {
+function getNavItemsForRole(
+  role?: string,
+  pendingApprovalsCount = 0
+): NavItem[] {
   switch (role) {
     case 'ADMIN_CLERK':
       return [
@@ -60,9 +65,12 @@ function getNavItemsForRole(role?: string, enableTicketing = false): NavItem[] {
         { href: '/staff', label: 'Staff', icon: UserCheck },
         { href: '/students', label: 'Students', icon: Users },
         { href: '/notices', label: 'Notices', icon: Megaphone },
-        ...(enableTicketing
-          ? [{ href: '/requests', label: 'Requests', icon: Inbox }]
-          : []),
+        {
+          href: '/requests',
+          label: 'Requests',
+          icon: Inbox,
+          badge: pendingApprovalsCount > 0 ? pendingApprovalsCount : undefined,
+        },
         { href: '/settings', label: 'Settings', icon: Settings },
       ];
   }
@@ -89,11 +97,11 @@ export function AppShell({
   userName,
   userRole,
   userLoginCode,
-  enableTicketing = false,
+  pendingApprovalsCount = 0,
   children,
 }: AppShellProps) {
   const pathname = usePathname();
-  const navItems = getNavItemsForRole(userRole, enableTicketing);
+  const navItems = getNavItemsForRole(userRole, pendingApprovalsCount);
   const homeHref = getHomeHref(userRole);
   const [confirmLogoutOpen, setConfirmLogoutOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
@@ -159,6 +167,14 @@ export function AppShell({
                 >
                   <Icon className="h-4 w-4" />
                   {item.label}
+                  {typeof item.badge === 'number' && item.badge > 0 && (
+                    <span
+                      data-testid="requests-nav-badge"
+                      className="ml-0.5 inline-flex min-w-[18px] items-center justify-center rounded-full bg-teal-600 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white"
+                    >
+                      {item.badge > 99 ? '99+' : item.badge}
+                    </span>
+                  )}
                 </Link>
               );
             })}
@@ -199,11 +215,16 @@ export function AppShell({
                   }`}
                 >
                   <span
-                    className={`flex h-7 w-12 items-center justify-center rounded-full transition ${
+                    className={`relative flex h-7 w-12 items-center justify-center rounded-full transition ${
                       active ? 'bg-orange-50 text-orange-600' : ''
                     }`}
                   >
                     <Icon className="h-4.5 w-4.5" />
+                    {typeof item.badge === 'number' && item.badge > 0 && (
+                      <span className="absolute right-1.5 top-0 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-teal-600 px-1 text-[9px] font-bold text-white">
+                        {item.badge > 9 ? '9+' : item.badge}
+                      </span>
+                    )}
                   </span>
                   <span className="truncate">{item.label}</span>
                 </Link>

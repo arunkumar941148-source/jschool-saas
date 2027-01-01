@@ -82,6 +82,7 @@ export default function StudentsPage() {
   const [importError, setImportError] = useState<string | null>(null);
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
   const [todayStr, setTodayStr] = useState('');
+  const [pendingApprovalsCount, setPendingApprovalsCount] = useState(0);
 
   const canImport = user?.role === 'ADMIN_CLERK';
   const canOpen360 =
@@ -106,6 +107,7 @@ export default function StudentsPage() {
     const cls = await clsRes.json();
     setSchool(me.school);
     setUser(me.user);
+    setPendingApprovalsCount(Number(me.pendingApprovalsCount ?? 0));
     setClasses(cls.classes || []);
     setTodayStr(new Date().toISOString().slice(0, 10));
   }
@@ -228,6 +230,7 @@ export default function StudentsPage() {
       userRole={user?.role}
       userLoginCode={user?.loginCode}
       enableTicketing={school?.enable_ticketing}
+      pendingApprovalsCount={pendingApprovalsCount}
     >
       <div className="mb-6 flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <div>
