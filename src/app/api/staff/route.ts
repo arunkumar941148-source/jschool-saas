@@ -11,6 +11,7 @@ import { createStaffSchema, updateStaffSchema } from '@/lib/validation';
 import { calculateAttendancePercentage } from '@/lib/calculations';
 import { getAcademicYearDateRange, getTodayUtcDate } from '@/lib/academicYear';
 import { getStaffDisciplineStatus } from '@/lib/discipline';
+import { checkRateLimit, rateLimitExceededResponse } from '@/lib/rateLimit';
 
 export async function GET(req: NextRequest) {
   const { user, errorResponse } = await requireAuth([
@@ -161,6 +162,18 @@ export async function POST(req: NextRequest) {
     'SCHOOL_OWNER',
   ]);
   if (errorResponse) return errorResponse;
+
+  const limit = await checkRateLimit(
+    `staff-create:${user.schoolId}:${user.userId}`,
+    20,
+    60
+  );
+  if (!limit.allowed) {
+    return rateLimitExceededResponse(
+      limit.retryAfterSeconds,
+      'Too many staff creation requests. Please wait before trying again.'
+    );
+  }
 
   const body = await req.json();
   const parsed = createStaffSchema.safeParse(body);

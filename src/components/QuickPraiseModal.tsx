@@ -204,7 +204,7 @@ export function QuickPraiseModal({
 
   return (
     <div
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[1px]"
+      className="animate-backdrop-in fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[1px]"
       onClick={() => !submitting && onClose()}
       role="dialog"
       aria-modal="true"
@@ -213,7 +213,7 @@ export function QuickPraiseModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl"
+        className="animate-modal-in w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl"
       >
         <div className="mb-4 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">

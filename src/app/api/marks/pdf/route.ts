@@ -8,10 +8,27 @@ import {
 import { prisma } from '@/lib/prisma';
 import { calculateExamResult } from '@/lib/calculations';
 import { generateMarksheetPdfBuffer } from '@/lib/pdf';
+import { checkRateLimit, rateLimitExceededResponse } from '@/lib/rateLimit';
+
+function sanitizeFilename(value: string): string {
+  return value.trim().replace(/[^a-zA-Z0-9._-]/g, '_') || 'document';
+}
 
 export async function GET(req: NextRequest) {
   const { user, errorResponse } = await requireAuth();
   if (errorResponse) return errorResponse;
+
+  const limit = await checkRateLimit(
+    `marks-pdf:${user.schoolId}:${user.userId}`,
+    15,
+    60
+  );
+  if (!limit.allowed) {
+    return rateLimitExceededResponse(
+      limit.retryAfterSeconds,
+      'Too many PDF download requests. Please wait a moment and try again.'
+    );
+  }
 
   const { searchParams } = new URL(req.url);
   const examId = searchParams.get('examId');
@@ -109,7 +126,7 @@ export async function GET(req: NextRequest) {
         result,
       });
       zip.file(
-        `${student.roll_no}_${student.admission_no}_${student.full_name.replace(/\s+/g, '_')}.pdf`,
+        `${student.roll_no}_${sanitizeFilename(student.admission_no)}_${sanitizeFilename(student.full_name)}.pdf`,
         pdfBuf
       );
     }
@@ -119,7 +136,7 @@ export async function GET(req: NextRequest) {
       status: 200,
       headers: {
         'Content-Type': 'application/zip',
-        'Content-Disposition': `attachment; filename="marksheets_${exam.name.replace(/\s+/g, '_')}.zip"`,
+        'Content-Disposition': `attachment; filename="marksheets_${sanitizeFilename(exam.name)}.zip"`,
         'Cache-Control': 'no-store',
       },
     });
@@ -211,7 +228,7 @@ export async function GET(req: NextRequest) {
     status: 200,
     headers: {
       'Content-Type': 'application/pdf',
-      'Content-Disposition': `attachment; filename="marksheet_${student.admission_no}.pdf"`,
+      'Content-Disposition': `attachment; filename="marksheet_${sanitizeFilename(student.admission_no)}.pdf"`,
       'Cache-Control': 'no-store',
     },
   });

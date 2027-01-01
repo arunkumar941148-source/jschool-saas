@@ -28,8 +28,17 @@ const VALID_ROLES: ReadonlySet<string> = new Set([
 ]);
 
 function getJwtSecret(): Uint8Array {
+  const configured = process.env.JWT_SECRET?.trim();
+  if (process.env.NODE_ENV === 'production') {
+    if (!configured || configured.length < 32) {
+      throw new Error(
+        'JWT_SECRET must be set to at least 32 characters in production.'
+      );
+    }
+    return new TextEncoder().encode(configured);
+  }
   const secret =
-    process.env.JWT_SECRET || 'dev-jschool-secret-change-in-production-32chars';
+    configured || 'dev-jschool-secret-change-in-production-32chars';
   return new TextEncoder().encode(secret);
 }
 
@@ -56,7 +65,9 @@ export async function verifySessionToken(
   token: string
 ): Promise<SessionPayload | null> {
   try {
-    const { payload } = await jwtVerify(token, getJwtSecret());
+    const { payload } = await jwtVerify(token, getJwtSecret(), {
+      algorithms: ['HS256'],
+    });
     if (
       typeof payload.userId !== 'string' ||
       typeof payload.schoolId !== 'string' ||

@@ -23,3 +23,85 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
+
+/* Motion & Transitions (Option A: zero extra dependencies, GPU-friendly only) */
+@keyframes jschool-fade-in-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes jschool-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes jschool-modal-in {
+  from {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes jschool-drawer-in {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes jschool-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-page-enter {
+  animation: jschool-fade-in-up 200ms ease-out both;
+}
+
+.animate-backdrop-in {
+  animation: jschool-backdrop-in 180ms ease-out both;
+}
+
+.animate-modal-in {
+  animation: jschool-modal-in 200ms ease-out both;
+}
+
+.animate-drawer-in {
+  animation: jschool-drawer-in 220ms ease-out both;
+}
+
+.animate-toast-in {
+  animation: jschool-toast-in 200ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-page-enter,
+  .animate-backdrop-in,
+  .animate-modal-in,
+  .animate-drawer-in,
+  .animate-toast-in {
+    animation: none;
+  }
+}

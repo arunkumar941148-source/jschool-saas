@@ -167,3 +167,67 @@ export async function clearAuthLockoutForCode(loginCode: string): Promise<void> 
     // Non-blocking
   }
 }
+
+export async function checkRateLimit(
+  bucketKey: string,
+  maxRequests: number,
+  windowSeconds: number
+): Promise<
+  { allowed: true; remaining: number } | { allowed: false; retryAfterSeconds: number }
+> {
+  const failClosed = process.env.AUTH_RATE_LIMIT_FAIL_CLOSED === 'true';
+  const ready = await ensureRedisReady();
+  if (!ready) {
+    if (failClosed) {
+      return { allowed: false, retryAfterSeconds: Math.min(windowSeconds, 60) };
+    }
+    return { allowed: true, remaining: maxRequests };
+  }
+
+  try {
+    const key = `rl:${bucketKey}`;
+    const pipeline = redis.multi();
+    pipeline.incr(key);
+    pipeline.expire(key, windowSeconds, 'NX');
+    const results = await pipeline.exec();
+    const count = Number(results?.[0]?.[1] ?? 1);
+
+    if (count > maxRequests) {
+      const ttl = await redis.ttl(key);
+      return {
+        allowed: false,
+        retryAfterSeconds: ttl > 0 ? ttl : windowSeconds,
+      };
+    }
+
+    return { allowed: true, remaining: Math.max(0, maxRequests - count) };
+  } catch (err) {
+    console.error('[RateLimit] check error:', err);
+    if (failClosed) {
+      return { allowed: false, retryAfterSeconds: Math.min(windowSeconds, 60) };
+    }
+    return { allowed: true, remaining: maxRequests };
+  }
+}
+
+export function rateLimitExceededResponse(
+  retryAfterSeconds: number,
+  message?: string
+): Response {
+  return new Response(
+    JSON.stringify({
+      error:
+        message ??
+        `Too many requests. Please try again in ${retryAfterSeconds} second(s).`,
+    }),
+    {
+      status: 429,
+      headers: {
+        'Content-Type': 'application/json',
+        'Retry-After': String(retryAfterSeconds),
+        'Cache-Control': 'no-store',
+      },
+    }
+  );
+}
+

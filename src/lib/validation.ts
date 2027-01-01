@@ -180,3 +180,53 @@ export const createPraiseSchema = z
         'studentId is required for STUDENT praise and userId is required for TEACHER praise',
     }
   );
+
+export const updateNoticeSchema = z
+  .object({
+    title: z.string().trim().min(1, 'Title is required').max(200).optional(),
+    body: z.string().trim().min(1, 'Body is required').max(4000).optional(),
+    priority: z.enum(['INFO', 'IMPORTANT', 'URGENT']).optional(),
+    audience: z
+      .enum([
+        'ALL_SCHOOL',
+        'SPECIFIC_CLASS',
+        'STAFF_ONLY',
+        'SPECIFIC_STUDENT',
+        'SPECIFIC_PARENT',
+      ])
+      .optional(),
+    targetClassId: z.string().uuid().optional().nullable(),
+    targetStudentId: z.string().uuid().optional().nullable(),
+    targetUserId: z.string().uuid().optional().nullable(),
+  })
+  .refine((data) => Object.keys(data).length > 0, {
+    message: 'At least one field must be provided to update a notice',
+  });
+
+export const createRequestSchema = z.object({
+  category: z.enum([
+    'LEAVE',
+    'COMPLAINT',
+    'SUGGESTION',
+    'DOCUMENT_REQUEST',
+    'OTHER',
+  ]),
+  subject: z.string().trim().min(2, 'Subject is required').max(200),
+  description: z.string().trim().min(5, 'Description is required').max(4000),
+  studentId: z.string().uuid().optional().nullable(),
+});
+
+export const updateRequestSchema = z.object({
+  status: z.enum(['OPEN', 'IN_REVIEW', 'RESOLVED']).optional(),
+  replyNote: z.string().trim().max(4000).optional().nullable(),
+});
+
+export const sendBackExamSchema = z.object({
+  examId: z.string().uuid('Invalid examId'),
+  action: z.literal('SEND_BACK'),
+  reviewNote: z
+    .string()
+    .trim()
+    .min(2, 'Please provide a short note for the clerk.')
+    .max(1000),
+});

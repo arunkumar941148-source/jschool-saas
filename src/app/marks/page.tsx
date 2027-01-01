@@ -11,6 +11,8 @@ interface ExamItem {
   name: string;
   academic_year: string;
   is_published: boolean;
+  review_note?: string | null;
+  sent_back_at?: string | null;
 }
 
 interface ClassItem {
@@ -265,6 +267,18 @@ export default function MarksPage() {
           )}
         </div>
       </div>
+
+      {activeExam && !activeExam.is_published && activeExam.review_note && (
+        <div
+          data-testid="exam-send-back-banner"
+          className="mb-4 rounded-2xl border border-amber-200 bg-amber-50/90 px-4 py-3 text-sm text-amber-900 shadow-xs"
+        >
+          <p className="text-xs font-bold uppercase tracking-wider text-amber-700">
+            Returned by Principal for Revision
+          </p>
+          <p className="mt-1">{activeExam.review_note}</p>
+        </div>
+      )}
 
       {savedMsg && (
         <div

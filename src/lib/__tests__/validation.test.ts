@@ -7,6 +7,13 @@ import {
   publishExamSchema,
   marksUpsertSchema,
   createNoticeSchema,
+  studentRusticationSchema,
+  staffDisciplineSchema,
+  createPraiseSchema,
+  updateNoticeSchema,
+  createRequestSchema,
+  updateRequestSchema,
+  sendBackExamSchema,
 } from '../validation';
 
 const VALID_UUID_1 = '11111111-1111-4111-8111-111111111111';
@@ -348,6 +355,235 @@ describe('validation schemas', () => {
         createNoticeSchema.safeParse({
           title: 'Valid',
           body: 'B'.repeat(4001),
+        }).success
+      ).toBe(false);
+    });
+
+    it('accepts v2 priority and audience targeting fields', () => {
+      expect(
+        createNoticeSchema.safeParse({
+          title: 'Staff Briefing',
+          body: 'Meeting at 3 PM.',
+          priority: 'URGENT',
+          audience: 'STAFF_ONLY',
+        }).success
+      ).toBe(true);
+
+      expect(
+        createNoticeSchema.safeParse({
+          title: 'Parent Alert',
+          body: 'Please visit the office.',
+          priority: 'IMPORTANT',
+          audience: 'SPECIFIC_PARENT',
+          targetUserId: VALID_UUID_2,
+        }).success
+      ).toBe(true);
+
+      expect(
+        createNoticeSchema.safeParse({
+          title: 'Bad Priority',
+          body: 'Body',
+          priority: 'CRITICAL',
+        }).success
+      ).toBe(false);
+    });
+  });
+
+  describe('studentRusticationSchema', () => {
+    it('accepts TEMPORARY, PERMANENT, and REINSTATE modes', () => {
+      expect(
+        studentRusticationSchema.safeParse({
+          mode: 'TEMPORARY',
+          from: '2026-12-31',
+          to: '2027-01-05',
+          reason: 'Misconduct',
+        }).success
+      ).toBe(true);
+      expect(
+        studentRusticationSchema.safeParse({ mode: 'PERMANENT', reason: 'Expelled' }).success
+      ).toBe(true);
+      expect(studentRusticationSchema.safeParse({ mode: 'REINSTATE' }).success).toBe(true);
+    });
+
+    it('rejects invalid mode and malformed dates', () => {
+      expect(studentRusticationSchema.safeParse({ mode: 'EXPEL' }).success).toBe(false);
+      expect(
+        studentRusticationSchema.safeParse({
+          mode: 'TEMPORARY',
+          from: '31-12-2026',
+          to: '2027-01-05',
+        }).success
+      ).toBe(false);
+      expect(
+        studentRusticationSchema.safeParse({
+          mode: 'PERMANENT',
+          reason: 'x'.repeat(501),
+        }).success
+      ).toBe(false);
+    });
+  });
+
+  describe('staffDisciplineSchema', () => {
+    it('accepts SUSPEND, DISMISS, and REINSTATE modes', () => {
+      expect(
+        staffDisciplineSchema.safeParse({
+          mode: 'SUSPEND',
+          from: '2027-01-01',
+          to: '2027-01-03',
+          reason: 'Pending inquiry',
+        }).success
+      ).toBe(true);
+      expect(
+        staffDisciplineSchema.safeParse({ mode: 'DISMISS', reason: 'Terminated' }).success
+      ).toBe(true);
+      expect(staffDisciplineSchema.safeParse({ mode: 'REINSTATE' }).success).toBe(true);
+    });
+
+    it('rejects invalid mode and bad date format', () => {
+      expect(staffDisciplineSchema.safeParse({ mode: 'FIRE' }).success).toBe(false);
+      expect(
+        staffDisciplineSchema.safeParse({ mode: 'SUSPEND', from: '2027/01/01', to: '2027-01-03' }).success
+      ).toBe(false);
+    });
+  });
+
+  describe('createPraiseSchema', () => {
+    it('requires studentId for STUDENT and userId for TEACHER', () => {
+      expect(
+        createPraiseSchema.safeParse({
+          recipientType: 'STUDENT',
+          studentId: VALID_UUID_1,
+          title: 'Best Attendance',
+          message: 'Great job!',
+        }).success
+      ).toBe(true);
+      expect(
+        createPraiseSchema.safeParse({
+          recipientType: 'TEACHER',
+          userId: VALID_UUID_2,
+          title: 'Outstanding Teaching',
+          message: 'Keep inspiring students.',
+        }).success
+      ).toBe(true);
+
+      // Mismatched recipient IDs fail refinement
+      expect(
+        createPraiseSchema.safeParse({
+          recipientType: 'STUDENT',
+          userId: VALID_UUID_2,
+          title: 'Missing studentId',
+          message: 'Should fail',
+        }).success
+      ).toBe(false);
+      expect(
+        createPraiseSchema.safeParse({
+          recipientType: 'TEACHER',
+          studentId: VALID_UUID_1,
+          title: 'Missing userId',
+          message: 'Should fail',
+        }).success
+      ).toBe(false);
+    });
+
+    it('rejects overly short title or message', () => {
+      expect(
+        createPraiseSchema.safeParse({
+          recipientType: 'STUDENT',
+          studentId: VALID_UUID_1,
+          title: 'A',
+          message: 'Valid note',
+        }).success
+      ).toBe(false);
+      expect(
+        createPraiseSchema.safeParse({
+          recipientType: 'STUDENT',
+          studentId: VALID_UUID_1,
+          title: 'Valid',
+          message: 'X',
+        }).success
+      ).toBe(false);
+    });
+  });
+
+  describe('updateNoticeSchema', () => {
+    it('accepts partial valid updates and rejects empty objects', () => {
+      expect(updateNoticeSchema.safeParse({ title: 'Updated Title' }).success).toBe(true);
+      expect(
+        updateNoticeSchema.safeParse({ priority: 'URGENT', audience: 'STAFF_ONLY' }).success
+      ).toBe(true);
+      expect(updateNoticeSchema.safeParse({}).success).toBe(false);
+      expect(updateNoticeSchema.safeParse({ title: '   ' }).success).toBe(false);
+    });
+  });
+
+  describe('createRequestSchema & updateRequestSchema', () => {
+    it('validates request creation fields', () => {
+      expect(
+        createRequestSchema.safeParse({
+          category: 'LEAVE',
+          subject: 'Medical Leave',
+          description: 'Need leave tomorrow for checkup.',
+        }).success
+      ).toBe(true);
+      expect(
+        createRequestSchema.safeParse({
+          category: 'DOCUMENT_REQUEST',
+          subject: 'Bonafide',
+          description: 'Please provide certificate.',
+          studentId: VALID_UUID_1,
+        }).success
+      ).toBe(true);
+
+      // Too-short description & invalid category fail
+      expect(
+        createRequestSchema.safeParse({
+          category: 'INVALID',
+          subject: 'Test',
+          description: 'Valid description',
+        }).success
+      ).toBe(false);
+      expect(
+        createRequestSchema.safeParse({
+          category: 'COMPLAINT',
+          subject: 'Hi',
+          description: 'No',
+        }).success
+      ).toBe(false);
+    });
+
+    it('validates request status transitions and reply note', () => {
+      expect(
+        updateRequestSchema.safeParse({
+          status: 'RESOLVED',
+          replyNote: 'Completed and sent.',
+        }).success
+      ).toBe(true);
+      expect(updateRequestSchema.safeParse({ status: 'IN_REVIEW' }).success).toBe(true);
+      expect(updateRequestSchema.safeParse({ status: 'CLOSED' }).success).toBe(false);
+    });
+  });
+
+  describe('sendBackExamSchema', () => {
+    it('validates examId, literal SEND_BACK action, and non-empty reviewNote', () => {
+      expect(
+        sendBackExamSchema.safeParse({
+          examId: VALID_UUID_1,
+          action: 'SEND_BACK',
+          reviewNote: 'Missing Class 7 Science marks.',
+        }).success
+      ).toBe(true);
+      expect(
+        sendBackExamSchema.safeParse({
+          examId: VALID_UUID_1,
+          action: 'SEND_BACK',
+          reviewNote: ' ',
+        }).success
+      ).toBe(false);
+      expect(
+        sendBackExamSchema.safeParse({
+          examId: 'not-a-uuid',
+          action: 'SEND_BACK',
+          reviewNote: 'Valid note',
         }).success
       ).toBe(false);
     });

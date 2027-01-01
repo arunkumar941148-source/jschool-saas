@@ -55,6 +55,7 @@ export interface StudentDashboardPayload {
     priority: string;
     audience: string;
     published_at: Date;
+    updated_at: Date;
   }>;
   praises: Array<{
     id: string;
@@ -144,6 +145,7 @@ export async function buildStudentDashboardPayload(
         priority: true,
         audience: true,
         published_at: true,
+        updated_at: true,
       },
       orderBy: { published_at: 'desc' },
       take: 10,

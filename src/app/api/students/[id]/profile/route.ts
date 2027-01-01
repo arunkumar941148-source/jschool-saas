@@ -54,7 +54,10 @@ export async function GET(
               full_name: true,
               phone: true,
               children_links: {
-                where: { student_id: { not: id } },
+                where: {
+                  school_id: user.schoolId,
+                  student_id: { not: id },
+                },
                 include: {
                   student: {
                     select: {

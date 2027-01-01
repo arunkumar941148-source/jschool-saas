@@ -88,13 +88,18 @@ function statusBadgeClass(status: string): string {
 
 export default function StaffDirectoryPage() {
   const router = useRouter();
-  const [school, setSchool] = useState<{ name: string; code: string } | null>(null);
+  const [school, setSchool] = useState<{
+    name: string;
+    code: string;
+    enable_ticketing?: boolean;
+  } | null>(null);
   const [user, setUser] = useState<{
     fullName: string;
     role: string;
     loginCode?: string;
   } | null>(null);
   const [staff, setStaff] = useState<StaffSummary[]>([]);
+  const [pendingApprovalsCount, setPendingApprovalsCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeFilter, setActiveFilter] = useState<StaffFilterPill>('ALL');
@@ -132,6 +137,7 @@ export default function StaffDirectoryPage() {
     const data = await staffRes.json();
     setSchool(me.school);
     setUser(me.user);
+    setPendingApprovalsCount(Number(me.pendingApprovalsCount ?? 0));
     setStaff(data.staff || []);
     setLoading(false);
   }
@@ -269,6 +275,8 @@ export default function StaffDirectoryPage() {
       userName={user?.fullName}
       userRole={user?.role}
       userLoginCode={user?.loginCode}
+      enableTicketing={school?.enable_ticketing}
+      pendingApprovalsCount={pendingApprovalsCount}
     >
       <div className="mb-5">
         <p className="text-[11px] font-bold uppercase tracking-wider text-orange-600">
@@ -437,13 +445,13 @@ export default function StaffDirectoryPage() {
       {/* Detail Drawer */}
       {selectedId && (
         <div
-          className="fixed inset-0 z-50 flex justify-end bg-slate-900/40 backdrop-blur-[1px]"
+          className="animate-backdrop-in fixed inset-0 z-50 flex justify-end bg-slate-900/40 backdrop-blur-[1px]"
           onClick={() => setSelectedId(null)}
         >
           <div
             data-testid="staff-detail-drawer"
             onClick={(e) => e.stopPropagation()}
-            className="flex h-full w-full max-w-md flex-col overflow-y-auto bg-white shadow-2xl"
+            className="animate-drawer-in flex h-full w-full max-w-md flex-col overflow-y-auto bg-white shadow-2xl"
           >
             <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-200 bg-white px-5 py-4">
               <div>

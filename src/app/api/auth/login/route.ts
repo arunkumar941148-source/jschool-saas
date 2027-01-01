@@ -18,7 +18,15 @@ const GENERIC_AUTH_ERROR = 'Invalid User ID or PIN/Password';
 
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json();
+    let body: unknown;
+    try {
+      body = await req.json();
+    } catch {
+      return NextResponse.json(
+        { error: 'Invalid JSON body' },
+        { status: 400 }
+      );
+    }
     const parsed = loginSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(

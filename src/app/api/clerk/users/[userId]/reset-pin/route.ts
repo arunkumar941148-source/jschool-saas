@@ -6,7 +6,11 @@ import {
 } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { generateRandomPin } from '@/lib/codes';
-import { clearAuthLockoutForCode } from '@/lib/rateLimit';
+import {
+  checkRateLimit,
+  clearAuthLockoutForCode,
+  rateLimitExceededResponse,
+} from '@/lib/rateLimit';
 import { resetPinSchema } from '@/lib/validation';
 
 export async function POST(
@@ -19,6 +23,18 @@ export async function POST(
     'ADMIN_CLERK',
   ]);
   if (errorResponse) return errorResponse;
+
+  const limit = await checkRateLimit(
+    `reset-pin:${user.schoolId}:${user.userId}`,
+    30,
+    60
+  );
+  if (!limit.allowed) {
+    return rateLimitExceededResponse(
+      limit.retryAfterSeconds,
+      'Too many PIN reset requests. Please wait before trying again.'
+    );
+  }
 
   const { userId } = await context.params;
   if (!/^[0-9a-f-]{36}$/i.test(userId)) {

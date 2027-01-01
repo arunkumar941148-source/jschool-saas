@@ -95,7 +95,11 @@ export async function GET() {
         body: true,
         priority: true,
         audience: true,
+        target_class_id: true,
+        target_student_id: true,
+        target_user_id: true,
         published_at: true,
+        updated_at: true,
       },
     }),
   ]);

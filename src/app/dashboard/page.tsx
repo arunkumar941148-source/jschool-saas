@@ -7,6 +7,7 @@ import { AppShell } from '@/components/AppShell';
 import { Student360Drawer } from '@/components/Student360Drawer';
 import { QuickPraiseModal } from '@/components/QuickPraiseModal';
 import { DeleteNoticeModal } from '@/components/DeleteNoticeModal';
+import { EditNoticeModal, EditableNotice } from '@/components/EditNoticeModal';
 import {
   Search,
   Users,
@@ -15,10 +16,10 @@ import {
   Megaphone,
   Sparkles,
   CheckCircle2,
-  ClipboardCheck,
   Bell,
   Clock,
   Trash2,
+  Pencil,
 } from 'lucide-react';
 
 interface TodaySummary {
@@ -75,7 +76,11 @@ interface TodaySummary {
     body: string;
     priority: string;
     audience: string;
+    target_class_id?: string | null;
+    target_student_id?: string | null;
+    target_user_id?: string | null;
     published_at: string;
+    updated_at?: string;
   }>;
 }
 
@@ -93,6 +98,11 @@ function priorityBadge(priority: string): string {
   return 'bg-blue-100 text-blue-700';
 }
 
+function isNoticeEdited(publishedAt: string, updatedAt?: string): boolean {
+  if (!updatedAt) return false;
+  return new Date(updatedAt).getTime() - new Date(publishedAt).getTime() > 1000;
+}
+
 export default function DashboardPage() {
   const router = useRouter();
   const [userInfo, setUserInfo] = useState<{
@@ -105,10 +115,10 @@ export default function DashboardPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<StudentSearchHit[]>([]);
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
-  const [publishingId, setPublishingId] = useState<string | null>(null);
   const [praiseModalOpen, setPraiseModalOpen] = useState(false);
   const [praiseToast, setPraiseToast] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; title: string } | null>(null);
+  const [editTarget, setEditTarget] = useState<EditableNotice | null>(null);
   const [deletingNotice, setDeletingNotice] = useState(false);
 
   async function loadDashboard() {
@@ -150,22 +160,6 @@ export default function DashboardPage() {
     return () => clearTimeout(timer);
   }, [searchQuery]);
 
-  async function handlePublishExam(examId: string) {
-    setPublishingId(examId);
-    try {
-      const res = await fetch('/api/exams', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ examId, isPublished: true }),
-      });
-      if (res.ok) {
-        await loadDashboard();
-      }
-    } finally {
-      setPublishingId(null);
-    }
-  }
-
   async function handleDeleteNoticeConfirm() {
     if (!deleteTarget) return;
     setDeletingNotice(true);
@@ -201,6 +195,8 @@ export default function DashboardPage() {
       userName={userInfo?.fullName}
       userRole={userInfo?.role}
       userLoginCode={userInfo?.loginCode}
+      enableTicketing={data.school.enable_ticketing}
+      pendingApprovalsCount={data.pendingExams.length}
     >
       <div className="space-y-6">
         {/* Header & Student 360 Quick Search */}
@@ -439,114 +435,56 @@ export default function DashboardPage() {
           </Link>
         </section>
 
-        {/* Bottom Grid: Pending Exam Approvals + Unmarked Classes */}
-        <div className="grid gap-6 lg:grid-cols-2">
-          <section
-            data-testid="pending-exams-card"
-            className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_2px_10px_-3px_rgba(15,23,42,0.06)]"
-          >
-            <div className="mb-4 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
-                  <ClipboardCheck className="h-4.5 w-4.5" />
-                </span>
-                <div>
-                  <h2 className="text-base font-bold text-slate-900">
-                    Pending Exam Approvals
-                  </h2>
-                  <p className="text-xs text-slate-500">
-                    {data.publishedExamsCount} published &bull;{' '}
-                    {data.pendingExams.length} draft awaiting approval
-                  </p>
+        {/* Unmarked Classes Today */}
+        <section
+          data-testid="unmarked-classes-card"
+          className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_2px_10px_-3px_rgba(15,23,42,0.06)]"
+        >
+          <div className="mb-4 flex items-center gap-2">
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
+              <Clock className="h-4.5 w-4.5" />
+            </span>
+            <div>
+              <h2 className="text-base font-bold text-slate-900">
+                Unmarked Classes Today
+              </h2>
+              <p className="text-xs text-slate-500">
+                Read-only oversight of today&apos;s attendance submission
+              </p>
+            </div>
+          </div>
+
+          {data.unmarkedClasses.length === 0 ? (
+            <div className="flex items-center gap-2 rounded-xl bg-emerald-50 p-3 text-xs font-semibold text-emerald-700">
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
+              Every class has marked attendance for today.
+            </div>
+          ) : (
+            <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+              {data.unmarkedClasses.map((cls) => (
+                <div
+                  key={cls.id}
+                  className="flex items-center justify-between rounded-xl border border-amber-100 bg-amber-50/50 px-3.5 py-2.5 text-xs"
+                >
+                  <div>
+                    <p className="font-bold text-slate-900">
+                      {cls.name} - {cls.section}
+                    </p>
+                    <p className="text-slate-500">
+                      {cls.studentCount} students
+                      {cls.classTeacherName
+                        ? ` • ${cls.classTeacherName}`
+                        : ''}
+                    </p>
+                  </div>
+                  <span className="rounded-md bg-amber-100 px-2 py-0.5 font-bold text-amber-800">
+                    Pending
+                  </span>
                 </div>
-              </div>
+              ))}
             </div>
-
-            {data.pendingExams.length === 0 ? (
-              <div className="flex items-center gap-2 rounded-xl bg-emerald-50 p-3 text-xs font-semibold text-emerald-700">
-                <CheckCircle2 className="h-4 w-4 shrink-0" />
-                All exams are published. Marks entry is handled by Clerks &amp; Teachers.
-              </div>
-            ) : (
-              <div className="space-y-2.5">
-                {data.pendingExams.map((exam) => (
-                  <div
-                    key={exam.id}
-                    className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-100 bg-slate-50 p-3.5"
-                  >
-                    <div>
-                      <p className="text-sm font-bold text-slate-900">
-                        {exam.name}
-                      </p>
-                      <p className="text-xs text-slate-500">
-                        AY {exam.academic_year} &bull; Draft
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={publishingId === exam.id}
-                      onClick={() => handlePublishExam(exam.id)}
-                      data-testid={`publish-exam-${exam.id}`}
-                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-orange-600 px-3.5 text-xs font-bold text-white hover:bg-orange-700 disabled:opacity-50"
-                    >
-                      {publishingId === exam.id ? 'Publishing...' : 'Publish Exam'}
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
-
-          <section
-            data-testid="unmarked-classes-card"
-            className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_2px_10px_-3px_rgba(15,23,42,0.06)]"
-          >
-            <div className="mb-4 flex items-center gap-2">
-              <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
-                <Clock className="h-4.5 w-4.5" />
-              </span>
-              <div>
-                <h2 className="text-base font-bold text-slate-900">
-                  Unmarked Classes Today
-                </h2>
-                <p className="text-xs text-slate-500">
-                  Read-only oversight of today&apos;s attendance submission
-                </p>
-              </div>
-            </div>
-
-            {data.unmarkedClasses.length === 0 ? (
-              <div className="flex items-center gap-2 rounded-xl bg-emerald-50 p-3 text-xs font-semibold text-emerald-700">
-                <CheckCircle2 className="h-4 w-4 shrink-0" />
-                Every class has marked attendance for today.
-              </div>
-            ) : (
-              <div className="space-y-2">
-                {data.unmarkedClasses.map((cls) => (
-                  <div
-                    key={cls.id}
-                    className="flex items-center justify-between rounded-xl border border-amber-100 bg-amber-50/50 px-3.5 py-2.5 text-xs"
-                  >
-                    <div>
-                      <p className="font-bold text-slate-900">
-                        {cls.name} - {cls.section}
-                      </p>
-                      <p className="text-slate-500">
-                        {cls.studentCount} students
-                        {cls.classTeacherName
-                          ? ` • ${cls.classTeacherName}`
-                          : ''}
-                      </p>
-                    </div>
-                    <span className="rounded-md bg-amber-100 px-2 py-0.5 font-bold text-amber-800">
-                      Pending
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
-        </div>
+          )}
+        </section>
 
         {/* Recent Notices */}
         <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_2px_10px_-3px_rgba(15,23,42,0.06)]">
@@ -574,10 +512,21 @@ export default function DashboardPage() {
                 <div
                   key={n.id}
                   data-testid={`dashboard-notice-${n.id}`}
-                  className="rounded-xl border border-slate-100 bg-slate-50/80 p-3.5"
+                  className="rounded-xl border border-slate-100 bg-slate-50/80 p-3.5 transition-all duration-150 hover:border-slate-200"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-xs font-bold text-slate-900">{n.title}</p>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <p className="text-xs font-bold text-slate-900">{n.title}</p>
+                      {isNoticeEdited(n.published_at, n.updated_at) && (
+                        <span
+                          data-testid="notice-edited-badge"
+                          title={n.updated_at ? `Updated ${n.updated_at.slice(0, 16).replace('T', ' ')}` : 'Edited'}
+                          className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800"
+                        >
+                          Edited
+                        </span>
+                      )}
+                    </div>
                     <div className="flex items-center gap-1">
                       <span
                         className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${priorityBadge(
@@ -591,12 +540,21 @@ export default function DashboardPage() {
                       </span>
                       <button
                         type="button"
+                        onClick={() => setEditTarget(n)}
+                        data-testid="edit-notice-btn"
+                        aria-label={`Edit notice ${n.title}`}
+                        className="ml-1 flex h-6 w-6 items-center justify-center rounded-md text-slate-400 transition-colors duration-150 hover:bg-orange-50 hover:text-orange-600 active:scale-95"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
                         onClick={() =>
                           setDeleteTarget({ id: n.id, title: n.title })
                         }
                         data-testid="delete-notice-btn"
                         aria-label={`Delete notice ${n.title}`}
-                        className="ml-1 flex h-6 w-6 items-center justify-center rounded-md text-slate-400 transition hover:bg-red-50 hover:text-red-600"
+                        className="flex h-6 w-6 items-center justify-center rounded-md text-slate-400 transition-colors duration-150 hover:bg-red-50 hover:text-red-600 active:scale-95"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -614,7 +572,7 @@ export default function DashboardPage() {
       {praiseToast && (
         <div
           data-testid="praise-toast"
-          className="fixed bottom-20 left-1/2 z-[60] flex -translate-x-1/2 items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-600 px-4 py-3 text-xs font-bold text-white shadow-xl md:bottom-6"
+          className="animate-toast-in fixed bottom-20 right-4 z-[60] flex items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-600 px-4 py-3 text-xs font-bold text-white shadow-xl md:bottom-6"
         >
           <Sparkles className="h-4 w-4 shrink-0" />
           <span>{praiseToast}</span>
@@ -630,7 +588,7 @@ export default function DashboardPage() {
       )}
 
       <Student360Drawer
-        key={selectedStudentId ?? 'closed'}
+        key={selectedStudentId ?? 'student-closed'}
         studentId={selectedStudentId}
         userRole={userInfo?.role}
         onClose={() => setSelectedStudentId(null)}
@@ -649,6 +607,13 @@ export default function DashboardPage() {
           }}
         />
       )}
+
+      <EditNoticeModal
+        key={editTarget?.id ?? 'edit-notice-closed'}
+        notice={editTarget}
+        onClose={() => setEditTarget(null)}
+        onSaved={() => void loadDashboard()}
+      />
 
       <DeleteNoticeModal
         open={Boolean(deleteTarget)}

@@ -59,5 +59,51 @@ describe('discipline helpers', () => {
       suspension_reason: 'Gross misconduct',
     };
     expect(getStaffDisciplineStatus(dismissed, new Date('2026-12-31T00:00:00Z'))).toBe('DISMISSED');
+    // Dismissed users are permanently revoked (not treated as temporary date-range suspension)
+    expect(isUserSuspendedOnDate(dismissed, new Date('2026-12-31T00:00:00Z'))).toBe(false);
+
+    const inactive = {
+      ...active,
+      is_active: false,
+      is_permanently_dismissed: false,
+    };
+    expect(getStaffDisciplineStatus(inactive, new Date('2026-12-31T00:00:00Z'))).toBe('INACTIVE');
+  });
+
+  it('handles exact start/end boundary dates and open-ended ranges safely', () => {
+    const temp = {
+      is_permanently_rusticated: false,
+      rusticated_from: from,
+      rusticated_to: to,
+      rustication_reason: 'Boundary check',
+    };
+    // Exact start and end dates are inclusive (regardless of time of day)
+    expect(isStudentRusticatedOnDate(temp, new Date('2026-12-28T23:59:59Z'))).toBe(true);
+    expect(isStudentRusticatedOnDate(temp, new Date('2027-01-03T00:00:00Z'))).toBe(true);
+    expect(isStudentRusticatedOnDate(temp, new Date('2026-12-27T23:59:59Z'))).toBe(false);
+    expect(isStudentRusticatedOnDate(temp, new Date('2027-01-04T00:00:00Z'))).toBe(false);
+
+    // Null both ends means not suspended
+    const emptyRange = {
+      ...temp,
+      rusticated_from: null,
+      rusticated_to: null,
+    };
+    expect(isStudentRusticatedOnDate(emptyRange, new Date('2026-12-31T00:00:00Z'))).toBe(false);
+    expect(getStudentRusticationStatus(emptyRange, new Date('2026-12-31T00:00:00Z'))).toBe('ACTIVE');
+
+    // Open-ended start/end
+    expect(
+      isStudentRusticatedOnDate(
+        { ...temp, rusticated_to: null },
+        new Date('2027-06-01T00:00:00Z')
+      )
+    ).toBe(true);
+    expect(
+      isStudentRusticatedOnDate(
+        { ...temp, rusticated_from: null },
+        new Date('2027-01-01T00:00:00Z')
+      )
+    ).toBe(true);
   });
 });

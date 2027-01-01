@@ -12,6 +12,17 @@ import {
   generateRandomPin,
   normalizeParentPhone,
 } from '@/lib/codes';
+import { checkRateLimit, rateLimitExceededResponse } from '@/lib/rateLimit';
+
+const MAX_IMPORT_FILE_BYTES = 5 * 1024 * 1024; // 5 MB
+const MAX_IMPORT_ROWS = 2000;
+const MAX_PENDING_IMPORT_JOBS = 50;
+const ALLOWED_IMPORT_EXTENSIONS = ['.csv', '.xlsx', '.xls'];
+
+function neutralizeCsvCell(value: unknown): string {
+  const str = value === null || value === undefined ? '' : String(value);
+  return /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+}
 
 interface RawCsvRow {
   [key: string]: unknown;
@@ -49,6 +60,18 @@ export async function POST(req: NextRequest) {
   ]);
   if (errorResponse) return errorResponse;
 
+  const limit = await checkRateLimit(
+    `students-import:${user.schoolId}:${user.userId}`,
+    10,
+    60
+  );
+  if (!limit.allowed) {
+    return rateLimitExceededResponse(
+      limit.retryAfterSeconds,
+      'Too many import requests. Please wait a minute before uploading again.'
+    );
+  }
+
   try {
     let rawRows: RawCsvRow[] = [];
     const contentType = req.headers.get('content-type') || '';
@@ -60,11 +83,31 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: 'No file uploaded' }, { status: 400 });
       }
 
+      if (file.size > MAX_IMPORT_FILE_BYTES) {
+        return NextResponse.json(
+          { error: 'Import file exceeds maximum allowed size (5 MB).' },
+          { status: 400 }
+        );
+      }
+
       const fileName = file.name.toLowerCase();
+      if (!ALLOWED_IMPORT_EXTENSIONS.some((ext) => fileName.endsWith(ext))) {
+        return NextResponse.json(
+          { error: 'Unsupported file type. Upload a .csv, .xlsx, or .xls file.' },
+          { status: 400 }
+        );
+      }
+
       if (fileName.endsWith('.xlsx') || fileName.endsWith('.xls')) {
         const buffer = await file.arrayBuffer();
         const workbook = XLSX.read(buffer, { type: 'array' });
         const firstSheet = workbook.SheetNames[0];
+        if (!firstSheet) {
+          return NextResponse.json(
+            { error: 'Workbook contains no sheets' },
+            { status: 400 }
+          );
+        }
         rawRows = XLSX.utils.sheet_to_json<RawCsvRow>(
           workbook.Sheets[firstSheet]
         );
@@ -77,9 +120,17 @@ export async function POST(req: NextRequest) {
         rawRows = parsed.data;
       }
     } else {
-      const body = await req.json();
+      let body: { rows?: unknown } | null = null;
+      try {
+        body = (await req.json()) as { rows?: unknown };
+      } catch {
+        return NextResponse.json(
+          { error: 'Invalid JSON body' },
+          { status: 400 }
+        );
+      }
       if (Array.isArray(body?.rows)) {
-        rawRows = body.rows;
+        rawRows = body.rows as RawCsvRow[];
       } else {
         return NextResponse.json(
           { error: 'Invalid import payload' },
@@ -91,6 +142,15 @@ export async function POST(req: NextRequest) {
     if (rawRows.length === 0) {
       return NextResponse.json(
         { error: 'Uploaded file contains no data rows' },
+        { status: 400 }
+      );
+    }
+
+    if (rawRows.length > MAX_IMPORT_ROWS) {
+      return NextResponse.json(
+        {
+          error: `Import exceeds maximum row limit (${MAX_IMPORT_ROWS} rows per upload).`,
+        },
         { status: 400 }
       );
     }
@@ -175,6 +235,16 @@ export async function POST(req: NextRequest) {
     }> = [];
 
     if (validRows.length > 100) {
+      const [waitingCount, activeCount] = await Promise.all([
+        bulkImportQueue.getWaitingCount(),
+        bulkImportQueue.getActiveCount(),
+      ]);
+      if (waitingCount + activeCount >= MAX_PENDING_IMPORT_JOBS) {
+        return rateLimitExceededResponse(
+          60,
+          'Bulk import queue is currently full. Please retry shortly.'
+        );
+      }
       await bulkImportQueue.add('import-students', {
         schoolId: user.schoolId,
         rows: validRows,
@@ -182,6 +252,49 @@ export async function POST(req: NextRequest) {
       queued = true;
       importedCount = validRows.length;
     } else if (validRows.length > 0) {
+      // Pre-compute bcrypt hashes outside the DB transaction so Postgres
+      // connections are never held open during CPU-heavy password hashing.
+      const existingParentsSnapshot = await prisma.user.findMany({
+        where: { school_id: user.schoolId, role: UserRole.PARENT },
+        select: { phone: true },
+      });
+      const knownParentPhones = new Set(
+        existingParentsSnapshot
+          .filter((p) => Boolean(p.phone))
+          .map((p) => normalizeParentPhone(p.phone!))
+      );
+
+      const preparedStudentCreds = new Map<
+        string,
+        { pin: string; hash: string }
+      >();
+      const preparedParentCredsByPhone = new Map<
+        string,
+        { pin: string; hash: string }
+      >();
+
+      for (const row of validRows) {
+        const studentPin = generateRandomPin();
+        const studentHash = await hashPassword(studentPin);
+        preparedStudentCreds.set(row.admissionNo, {
+          pin: studentPin,
+          hash: studentHash,
+        });
+
+        const normalizedPhone = normalizeParentPhone(row.parentPhone);
+        if (
+          !knownParentPhones.has(normalizedPhone) &&
+          !preparedParentCredsByPhone.has(normalizedPhone)
+        ) {
+          const parentPin = generateRandomPin();
+          const parentHash = await hashPassword(parentPin);
+          preparedParentCredsByPhone.set(normalizedPhone, {
+            pin: parentPin,
+            hash: parentHash,
+          });
+        }
+      }
+
       await prisma.$transaction(async (tx) => {
         const classCache = new Map<string, string>();
         const existingClasses = await tx.class.findMany({
@@ -194,7 +307,7 @@ export async function POST(req: NextRequest) {
           );
         }
 
-        // Preload existing parent accounts indexed by normalized phone
+        // Re-read existing parents inside the transaction for race-free sibling dedup
         const existingParents = await tx.user.findMany({
           where: { school_id: user.schoolId, role: UserRole.PARENT },
           select: { id: true, login_code: true, full_name: true, phone: true },
@@ -228,15 +341,16 @@ export async function POST(req: NextRequest) {
             classCache.set(key, classId);
           }
 
-          // 1. Atomic student login_code + random 6-digit PIN
+          // 1. Atomic student login_code using pre-hashed 6-digit PIN
           const studentLoginCode = await allocateNextLoginCode(
             tx,
             user.schoolId,
             school.code,
             UserRole.STUDENT
           );
-          const studentPin = generateRandomPin();
-          const studentPasswordHash = await hashPassword(studentPin);
+          const studentCred = preparedStudentCreds.get(row.admissionNo)!;
+          const studentPin = studentCred.pin;
+          const studentPasswordHash = studentCred.hash;
 
           const studentUser = await tx.user.create({
             data: {
@@ -274,8 +388,11 @@ export async function POST(req: NextRequest) {
               school.code,
               UserRole.PARENT
             );
-            parentPin = generateRandomPin();
-            const parentPasswordHash = await hashPassword(parentPin);
+            const preparedParent =
+              preparedParentCredsByPhone.get(normalizedPhone);
+            parentPin = preparedParent?.pin ?? generateRandomPin();
+            const parentPasswordHash =
+              preparedParent?.hash ?? (await hashPassword(parentPin));
 
             const createdParent = await tx.user.create({
               data: {
@@ -338,9 +455,9 @@ export async function POST(req: NextRequest) {
         ? Papa.unparse(
             failedRows.map((f) => ({
               Row: f.rowNumber,
-              'Admission No': f.admissionNo,
-              'Student Name': f.studentName,
-              Error: f.reason,
+              'Admission No': neutralizeCsvCell(f.admissionNo),
+              'Student Name': neutralizeCsvCell(f.studentName),
+              Error: neutralizeCsvCell(f.reason),
             }))
           )
         : null;
