@@ -137,9 +137,10 @@ export default function StudentsPage() {
   }, []);
 
   useEffect(() => {
+    const delay = search.trim() ? 250 : 0;
     const timer = setTimeout(() => {
       void loadStudents(selectedClass, search);
-    }, 0);
+    }, delay);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedClass, search]);

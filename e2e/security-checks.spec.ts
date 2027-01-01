@@ -509,4 +509,39 @@ test.describe('Defensive Security Checks', () => {
       await ownerCtx.dispose();
     }
   });
+
+  test('S10. Write endpoints enforce Redis rate limits (429 + Retry-After) against scripted floods', async ({
+    playwright,
+  }) => {
+    // Use School 2 Owner (SPR02O01) with empty bodies so zero DB rows are created
+    // and School 1 E2E flows remain unaffected.
+    const ctx = await playwright.request.newContext({ baseURL: BASE_URL });
+    try {
+      expect((await loginApi(ctx, 'SPR02O01', 'Demo@1234')).status()).toBe(200);
+
+      let importSaw429 = false;
+      for (let i = 0; i < 12; i++) {
+        const res = await ctx.post('/api/students/import', { data: {} });
+        if (res.status() === 429) {
+          expect(Number(res.headers()['retry-after'])).toBeGreaterThan(0);
+          importSaw429 = true;
+          break;
+        }
+      }
+      expect(importSaw429).toBe(true);
+
+      let staffSaw429 = false;
+      for (let i = 0; i < 22; i++) {
+        const res = await ctx.post('/api/staff', { data: {} });
+        if (res.status() === 429) {
+          expect(Number(res.headers()['retry-after'])).toBeGreaterThan(0);
+          staffSaw429 = true;
+          break;
+        }
+      }
+      expect(staffSaw429).toBe(true);
+    } finally {
+      await ctx.dispose();
+    }
+  });
 });

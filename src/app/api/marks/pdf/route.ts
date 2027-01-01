@@ -8,6 +8,7 @@ import {
 import { prisma } from '@/lib/prisma';
 import { calculateExamResult } from '@/lib/calculations';
 import { generateMarksheetPdfBuffer } from '@/lib/pdf';
+import { checkRateLimit, rateLimitExceededResponse } from '@/lib/rateLimit';
 
 function sanitizeFilename(value: string): string {
   return value.trim().replace(/[^a-zA-Z0-9._-]/g, '_') || 'document';
@@ -16,6 +17,18 @@ function sanitizeFilename(value: string): string {
 export async function GET(req: NextRequest) {
   const { user, errorResponse } = await requireAuth();
   if (errorResponse) return errorResponse;
+
+  const limit = await checkRateLimit(
+    `marks-pdf:${user.schoolId}:${user.userId}`,
+    15,
+    60
+  );
+  if (!limit.allowed) {
+    return rateLimitExceededResponse(
+      limit.retryAfterSeconds,
+      'Too many PDF download requests. Please wait a moment and try again.'
+    );
+  }
 
   const { searchParams } = new URL(req.url);
   const examId = searchParams.get('examId');
