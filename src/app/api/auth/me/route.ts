@@ -26,7 +26,14 @@ export async function GET() {
   }
 
   return NextResponse.json({
-    user,
+    user: {
+      userId: user.userId,
+      schoolId: user.schoolId,
+      role: user.role,
+      loginCode: user.loginCode,
+      email: user.email,
+      fullName: user.fullName,
+    },
     school,
     homeRoute: getHomeRouteForRole(user.role),
   });

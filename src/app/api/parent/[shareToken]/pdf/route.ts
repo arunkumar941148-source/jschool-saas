@@ -85,11 +85,13 @@ export async function GET(
     result,
   });
 
+  const safeAdmission = student.admission_no.replace(/[^a-zA-Z0-9._-]/g, '_');
   return new NextResponse(new Uint8Array(pdfBuffer), {
     status: 200,
     headers: {
       'Content-Type': 'application/pdf',
-      'Content-Disposition': `attachment; filename="marksheet_${student.admission_no}.pdf"`,
+      'Content-Disposition': `attachment; filename="marksheet_${safeAdmission}.pdf"`,
+      'Cache-Control': 'no-store',
     },
   });
 }

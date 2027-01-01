@@ -13,6 +13,15 @@ import {
   normalizeParentPhone,
 } from '@/lib/codes';
 
+const MAX_IMPORT_FILE_BYTES = 5 * 1024 * 1024; // 5 MB
+const MAX_IMPORT_ROWS = 2000;
+const ALLOWED_IMPORT_EXTENSIONS = ['.csv', '.xlsx', '.xls'];
+
+function neutralizeCsvCell(value: unknown): string {
+  const str = value === null || value === undefined ? '' : String(value);
+  return /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+}
+
 interface RawCsvRow {
   [key: string]: unknown;
 }
@@ -60,11 +69,31 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: 'No file uploaded' }, { status: 400 });
       }
 
+      if (file.size > MAX_IMPORT_FILE_BYTES) {
+        return NextResponse.json(
+          { error: 'Import file exceeds maximum allowed size (5 MB).' },
+          { status: 400 }
+        );
+      }
+
       const fileName = file.name.toLowerCase();
+      if (!ALLOWED_IMPORT_EXTENSIONS.some((ext) => fileName.endsWith(ext))) {
+        return NextResponse.json(
+          { error: 'Unsupported file type. Upload a .csv, .xlsx, or .xls file.' },
+          { status: 400 }
+        );
+      }
+
       if (fileName.endsWith('.xlsx') || fileName.endsWith('.xls')) {
         const buffer = await file.arrayBuffer();
         const workbook = XLSX.read(buffer, { type: 'array' });
         const firstSheet = workbook.SheetNames[0];
+        if (!firstSheet) {
+          return NextResponse.json(
+            { error: 'Workbook contains no sheets' },
+            { status: 400 }
+          );
+        }
         rawRows = XLSX.utils.sheet_to_json<RawCsvRow>(
           workbook.Sheets[firstSheet]
         );
@@ -77,9 +106,17 @@ export async function POST(req: NextRequest) {
         rawRows = parsed.data;
       }
     } else {
-      const body = await req.json();
+      let body: { rows?: unknown } | null = null;
+      try {
+        body = (await req.json()) as { rows?: unknown };
+      } catch {
+        return NextResponse.json(
+          { error: 'Invalid JSON body' },
+          { status: 400 }
+        );
+      }
       if (Array.isArray(body?.rows)) {
-        rawRows = body.rows;
+        rawRows = body.rows as RawCsvRow[];
       } else {
         return NextResponse.json(
           { error: 'Invalid import payload' },
@@ -91,6 +128,15 @@ export async function POST(req: NextRequest) {
     if (rawRows.length === 0) {
       return NextResponse.json(
         { error: 'Uploaded file contains no data rows' },
+        { status: 400 }
+      );
+    }
+
+    if (rawRows.length > MAX_IMPORT_ROWS) {
+      return NextResponse.json(
+        {
+          error: `Import exceeds maximum row limit (${MAX_IMPORT_ROWS} rows per upload).`,
+        },
         { status: 400 }
       );
     }
@@ -338,9 +384,9 @@ export async function POST(req: NextRequest) {
         ? Papa.unparse(
             failedRows.map((f) => ({
               Row: f.rowNumber,
-              'Admission No': f.admissionNo,
-              'Student Name': f.studentName,
-              Error: f.reason,
+              'Admission No': neutralizeCsvCell(f.admissionNo),
+              'Student Name': neutralizeCsvCell(f.studentName),
+              Error: neutralizeCsvCell(f.reason),
             }))
           )
         : null;

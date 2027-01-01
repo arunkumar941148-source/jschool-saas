@@ -9,6 +9,10 @@ import { prisma } from '@/lib/prisma';
 import { calculateExamResult } from '@/lib/calculations';
 import { generateMarksheetPdfBuffer } from '@/lib/pdf';
 
+function sanitizeFilename(value: string): string {
+  return value.trim().replace(/[^a-zA-Z0-9._-]/g, '_') || 'document';
+}
+
 export async function GET(req: NextRequest) {
   const { user, errorResponse } = await requireAuth();
   if (errorResponse) return errorResponse;
@@ -109,7 +113,7 @@ export async function GET(req: NextRequest) {
         result,
       });
       zip.file(
-        `${student.roll_no}_${student.admission_no}_${student.full_name.replace(/\s+/g, '_')}.pdf`,
+        `${student.roll_no}_${sanitizeFilename(student.admission_no)}_${sanitizeFilename(student.full_name)}.pdf`,
         pdfBuf
       );
     }
@@ -119,7 +123,7 @@ export async function GET(req: NextRequest) {
       status: 200,
       headers: {
         'Content-Type': 'application/zip',
-        'Content-Disposition': `attachment; filename="marksheets_${exam.name.replace(/\s+/g, '_')}.zip"`,
+        'Content-Disposition': `attachment; filename="marksheets_${sanitizeFilename(exam.name)}.zip"`,
         'Cache-Control': 'no-store',
       },
     });
@@ -211,7 +215,7 @@ export async function GET(req: NextRequest) {
     status: 200,
     headers: {
       'Content-Type': 'application/pdf',
-      'Content-Disposition': `attachment; filename="marksheet_${student.admission_no}.pdf"`,
+      'Content-Disposition': `attachment; filename="marksheet_${sanitizeFilename(student.admission_no)}.pdf"`,
       'Cache-Control': 'no-store',
     },
   });

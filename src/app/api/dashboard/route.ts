@@ -56,7 +56,18 @@ export async function GET() {
       where: { school_id: schoolId, is_published: true },
     }),
     prisma.notice.findMany({
-      where: { school_id: schoolId },
+      where:
+        user.role === 'ADMIN_CLERK'
+          ? {
+              school_id: schoolId,
+              OR: [
+                { audience: 'ALL_SCHOOL' },
+                { audience: 'STAFF_ONLY' },
+                { audience: 'SPECIFIC_CLASS' },
+                { target_user_id: user.userId },
+              ],
+            }
+          : { school_id: schoolId },
       orderBy: { published_at: 'desc' },
       take: 5,
     }),
