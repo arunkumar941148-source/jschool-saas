@@ -1294,4 +1294,518 @@ test.describe('JSchool SaaS v2.2 E2E Suite', () => {
     );
     expect(animName).toContain('jschool-fade-in-up');
   });
+
+  test('26. Pending Exam Approvals on /dashboard & draft exams hidden from parent/student', async ({
+    page,
+    playwright,
+  }) => {
+    const ownerCtx = await playwright.request.newContext({ baseURL: 'http://localhost:3000' });
+    const parentCtx = await playwright.request.newContext({ baseURL: 'http://localhost:3000' });
+    const studentCtx = await playwright.request.newContext({ baseURL: 'http://localhost:3000' });
+
+    await ownerCtx.post('/api/auth/login', { data: { loginCode: 'GSAO01', password: 'Demo@1234' } });
+    await parentCtx.post('/api/auth/login', { data: { loginCode: 'GSAP01', password: '123456' } });
+    await studentCtx.post('/api/auth/login', { data: { loginCode: 'GSAS01', password: '123456' } });
+
+    const examName = `E2E Draft Exam ${Date.now()}`;
+    const createRes = await ownerCtx.post('/api/exams', {
+      data: { name: examName, academicYear: '2026-27' },
+    });
+    expect(createRes.status()).toBe(201);
+    const { exam } = await createRes.json();
+
+    // Draft exam must NOT appear to PARENT or STUDENT
+    const parentBefore = await (await parentCtx.get('/api/exams')).json();
+    const studentBefore = await (await studentCtx.get('/api/exams')).json();
+    expect(parentBefore.exams.some((e: { id: string }) => e.id === exam.id)).toBe(false);
+    expect(studentBefore.exams.some((e: { id: string }) => e.id === exam.id)).toBe(false);
+
+    // Owner publishes directly via /dashboard Pending Exam Approvals card
+    await page.goto('/login');
+    await page.getByTestId('login-code-input').fill('GSAO01');
+    await page.getByTestId('login-password-input').fill('Demo@1234');
+    await page.getByTestId('login-submit').click();
+    await expect(page).toHaveURL(/\/dashboard/);
+
+    const publishBtn = page.getByTestId(`publish-exam-${exam.id}`);
+    await expect(publishBtn).toBeVisible();
+    await publishBtn.click();
+    await expect(publishBtn).toHaveCount(0);
+
+    // Now visible to PARENT and STUDENT
+    const parentAfter = await (await parentCtx.get('/api/exams')).json();
+    const studentAfter = await (await studentCtx.get('/api/exams')).json();
+    expect(parentAfter.exams.some((e: { id: string }) => e.id === exam.id)).toBe(true);
+    expect(studentAfter.exams.some((e: { id: string }) => e.id === exam.id)).toBe(true);
+
+    // Unpublish so Mid-Term remains the primary demo published exam
+    await ownerCtx.patch('/api/exams', { data: { examId: exam.id, isPublished: false } });
+
+    await ownerCtx.dispose();
+    await parentCtx.dispose();
+    await studentCtx.dispose();
+  });
+
+  test('27. Multi-level audience notice scoping (SPECIFIC_CLASS, SPECIFIC_STUDENT, SPECIFIC_PARENT) & clerk limits', async ({
+    playwright,
+  }) => {
+    const ownerCtx = await playwright.request.newContext({ baseURL: 'http://localhost:3000' });
+    const clerkCtx = await playwright.request.newContext({ baseURL: 'http://localhost:3000' });
+    const parentCtx = await playwright.request.newContext({ baseURL: 'http://localhost:3000' });
+    const studentCtx = await playwright.request.newContext({ baseURL: 'http://localhost:3000' });
+
+    await ownerCtx.post('/api/auth/login', { data: { loginCode: 'GSAO01', password: 'Demo@1234' } });
+    await clerkCtx.post('/api/auth/login', { data: { loginCode: 'GSAC01', password: 'Demo@1234' } });
+    await parentCtx.post('/api/auth/login', { data: { loginCode: 'GSAP01', password: '123456' } });
+    await studentCtx.post('/api/auth/login', { data: { loginCode: 'GSAS01', password: '123456' } });
+
+    const classes = (await (await ownerCtx.get('/api/classes')).json()).classes as Array<{
+      id: string;
+      name: string;
+      section: string;
+    }>;
+    const class7A = classes.find((c) => c.name === 'Class 7' && c.section === 'A')!;
+    const students = (await (await ownerCtx.get('/api/students')).json()).students as Array<{
+      id: string;
+      admission_no: string;
+      parent_links: Array<{ parent: { id: string; login_code: string } }>;
+    }>;
+    const aarav = students.find((s) => s.admission_no === 'GSA-6A-001')!;
+    const parentId = aarav.parent_links[0].parent.id;
+    const stamp = Date.now();
+
+    // SPECIFIC_CLASS (Class 7-A): Class 6-A student must NOT see it
+    const classNotice = (
+      await (
+        await ownerCtx.post('/api/notices', {
+          data: {
+            title: `Class7A Only ${stamp}`,
+            body: 'Lab coat reminder.',
+            priority: 'INFO',
+            audience: 'SPECIFIC_CLASS',
+            targetClassId: class7A.id,
+          },
+        })
+      ).json()
+    ).notice;
+
+    // SPECIFIC_STUDENT (Aarav): both Aarav and parent see it
+    const studentNotice = (
+      await (
+        await ownerCtx.post('/api/notices', {
+          data: {
+            title: `Student Only ${stamp}`,
+            body: 'Collect certificate from office.',
+            priority: 'IMPORTANT',
+            audience: 'SPECIFIC_STUDENT',
+            targetStudentId: aarav.id,
+          },
+        })
+      ).json()
+    ).notice;
+
+    // SPECIFIC_PARENT (GSAP01): parent sees it, student does NOT
+    const parentNotice = (
+      await (
+        await ownerCtx.post('/api/notices', {
+          data: {
+            title: `Parent Only ${stamp}`,
+            body: 'Schedule quick call with Principal.',
+            priority: 'IMPORTANT',
+            audience: 'SPECIFIC_PARENT',
+            targetUserId: parentId,
+          },
+        })
+      ).json()
+    ).notice;
+
+    const studentList = (await (await studentCtx.get('/api/notices')).json()).notices as Array<{
+      id: string;
+    }>;
+    const parentList = (await (await parentCtx.get('/api/notices')).json()).notices as Array<{
+      id: string;
+    }>;
+
+    expect(studentList.some((n) => n.id === classNotice.id)).toBe(false);
+    expect(studentList.some((n) => n.id === studentNotice.id)).toBe(true);
+    expect(studentList.some((n) => n.id === parentNotice.id)).toBe(false);
+
+    expect(parentList.some((n) => n.id === studentNotice.id)).toBe(true);
+    expect(parentList.some((n) => n.id === parentNotice.id)).toBe(true);
+
+    // Clerk blocked on individual notices, allowed on routine ALL_SCHOOL INFO notice
+    expect(
+      (
+        await clerkCtx.post('/api/notices', {
+          data: {
+            title: 'Blocked Student',
+            body: 'No clerk targeting',
+            audience: 'SPECIFIC_STUDENT',
+            targetStudentId: aarav.id,
+          },
+        })
+      ).status()
+    ).toBe(403);
+    expect(
+      (
+        await clerkCtx.post('/api/notices', {
+          data: {
+            title: 'Blocked Parent',
+            body: 'No clerk targeting',
+            audience: 'SPECIFIC_PARENT',
+            targetUserId: parentId,
+          },
+        })
+      ).status()
+    ).toBe(403);
+
+    const clerkRoutineRes = await clerkCtx.post('/api/notices', {
+      data: {
+        title: `Clerk Routine ${stamp}`,
+        body: 'Library returns due Monday.',
+        priority: 'INFO',
+        audience: 'ALL_SCHOOL',
+      },
+    });
+    expect(clerkRoutineRes.status()).toBe(201);
+    const clerkNotice = (await clerkRoutineRes.json()).notice;
+
+    // Clean up all test notices
+    for (const id of [classNotice.id, studentNotice.id, parentNotice.id, clerkNotice.id]) {
+      await ownerCtx.delete(`/api/notices/${id}`);
+    }
+
+    await ownerCtx.dispose();
+    await clerkCtx.dispose();
+    await parentCtx.dispose();
+    await studentCtx.dispose();
+  });
+
+  test('28. Student rustication UI flow on /students (permanent + reinstate) & date validation 400', async ({
+    page,
+    playwright,
+  }) => {
+    const ownerCtx = await playwright.request.newContext({ baseURL: 'http://localhost:3000' });
+    await ownerCtx.post('/api/auth/login', { data: { loginCode: 'GSAO01', password: 'Demo@1234' } });
+
+    const students = (await (await ownerCtx.get('/api/students')).json()).students as Array<{
+      id: string;
+      admission_no: string;
+    }>;
+    const target = students.find((s) => s.admission_no === 'GSA-6A-002')!;
+
+    // API rejects invalid date range (from > to)
+    expect(
+      (
+        await ownerCtx.patch(`/api/students/${target.id}/rusticate`, {
+          data: { mode: 'TEMPORARY', from: '2027-02-10', to: '2027-02-01', reason: 'Bad range' },
+        })
+      ).status()
+    ).toBe(400);
+
+    await page.goto('/login');
+    await page.getByTestId('login-code-input').fill('GSAO01');
+    await page.getByTestId('login-password-input').fill('Demo@1234');
+    await page.getByTestId('login-submit').click();
+    await expect(page).toHaveURL(/\/dashboard/);
+
+    await page.goto('/students');
+    await page.getByTestId('student-row-GSA-6A-002').click();
+    await expect(page.getByTestId('student-360-drawer')).toBeVisible();
+
+    await page.getByTestId('student-rust-mode-perm').click();
+    await page.getByTestId('student-rust-reason').fill('E2E permanent rustication check');
+    await page.getByTestId('student-rust-submit').click();
+    await expect(page.getByTestId('student-360-rustication-banner')).toBeVisible();
+    await expect(page.getByTestId('student-row-GSA-6A-002')).toContainText('Rusticated');
+
+    // Reinstate via drawer button
+    await page.getByTestId('student-reinstate-btn').click();
+    await expect(page.getByTestId('student-360-rustication-banner')).toHaveCount(0);
+    await expect(page.getByTestId('student-row-GSA-6A-002')).not.toContainText('Rusticated');
+
+    await ownerCtx.dispose();
+  });
+
+  test('29. Staff discipline UI flow on /staff (suspend, filter pill, reinstate) & date validation 400', async ({
+    page,
+    playwright,
+  }) => {
+    const ownerCtx = await playwright.request.newContext({ baseURL: 'http://localhost:3000' });
+    await ownerCtx.post('/api/auth/login', { data: { loginCode: 'GSAO01', password: 'Demo@1234' } });
+
+    const staff = (await (await ownerCtx.get('/api/staff')).json()).staff as Array<{
+      id: string;
+      login_code: string;
+    }>;
+    const gsat02 = staff.find((s) => s.login_code === 'GSAT02')!;
+
+    // API rejects invalid date range (from > to)
+    expect(
+      (
+        await ownerCtx.patch(`/api/staff/${gsat02.id}/discipline`, {
+          data: { mode: 'SUSPEND', from: '2027-03-10', to: '2027-03-01', reason: 'Bad range' },
+        })
+      ).status()
+    ).toBe(400);
+
+    const today = new Date().toISOString().slice(0, 10);
+    await page.goto('/login');
+    await page.getByTestId('login-code-input').fill('GSAO01');
+    await page.getByTestId('login-password-input').fill('Demo@1234');
+    await page.getByTestId('login-submit').click();
+    await expect(page).toHaveURL(/\/dashboard/);
+
+    await page.goto('/staff');
+    await page.getByTestId('staff-row-GSAT02').click();
+    await expect(page.getByTestId('staff-detail-drawer')).toBeVisible();
+    await page.getByTestId('staff-disc-from').fill(today);
+    await page.getByTestId('staff-disc-to').fill(today);
+    await page.getByTestId('staff-disc-reason').fill('E2E suspension review');
+    await page.getByTestId('staff-disc-submit').click();
+    await expect(page.getByTestId('staff-drawer-status')).toContainText('SUSPENDED');
+    await page.getByTestId('staff-drawer-close').click();
+
+    // Filter pill shows GSAT02 under Suspended/Dismissed
+    await page.getByTestId('staff-filter-disciplined').click();
+    await expect(page.getByTestId('staff-row-GSAT02')).toBeVisible();
+
+    // Reinstate to keep seed state clean
+    await page.getByTestId('staff-row-GSAT02').click();
+    await page.getByTestId('staff-reinstate-btn').click();
+    await expect(page.getByTestId('staff-drawer-status')).toContainText('ACTIVE');
+
+    await ownerCtx.dispose();
+  });
+
+  test('30. Teacher & Student RaiseRequestPanel privacy isolation + IN_REVIEW transition', async ({
+    page,
+    playwright,
+  }) => {
+    const ownerCtx = await playwright.request.newContext({ baseURL: 'http://localhost:3000' });
+    const teacherCtx = await playwright.request.newContext({ baseURL: 'http://localhost:3000' });
+    const studentCtx = await playwright.request.newContext({ baseURL: 'http://localhost:3000' });
+
+    await ownerCtx.post('/api/auth/login', { data: { loginCode: 'GSAO01', password: 'Demo@1234' } });
+    await teacherCtx.post('/api/auth/login', { data: { loginCode: 'GSAT01', password: 'Demo@1234' } });
+    await studentCtx.post('/api/auth/login', { data: { loginCode: 'GSAS01', password: '123456' } });
+    await ownerCtx.patch('/api/school/settings', { data: { enableTicketing: true } });
+
+    const stamp = Date.now();
+    const teacherSubj = `E2E Teacher Leave ${stamp}`;
+    const studentSubj = `E2E Student Suggestion ${stamp}`;
+
+    const tReq = (
+      await (
+        await teacherCtx.post('/api/requests', {
+          data: { category: 'LEAVE', subject: teacherSubj, description: 'Casual leave requested for Monday.' },
+        })
+      ).json()
+    ).request;
+    const sReq = (
+      await (
+        await studentCtx.post('/api/requests', {
+          data: {
+            category: 'SUGGESTION',
+            subject: studentSubj,
+            description: 'Add more science experiment kits in library.',
+          },
+        })
+      ).json()
+    ).request;
+
+    // Strict own-only privacy isolation
+    const tList = (await (await teacherCtx.get('/api/requests')).json()).requests as Array<{ id: string }>;
+    const sList = (await (await studentCtx.get('/api/requests')).json()).requests as Array<{ id: string }>;
+    expect(tList.some((r) => r.id === tReq.id)).toBe(true);
+    expect(tList.some((r) => r.id === sReq.id)).toBe(false);
+    expect(sList.some((r) => r.id === sReq.id)).toBe(true);
+    expect(sList.some((r) => r.id === tReq.id)).toBe(false);
+
+    // Owner moves teacher request to IN_REVIEW via UI
+    await page.goto('/login');
+    await page.getByTestId('login-code-input').fill('GSAO01');
+    await page.getByTestId('login-password-input').fill('Demo@1234');
+    await page.getByTestId('login-submit').click();
+    await expect(page).toHaveURL(/\/dashboard/);
+
+    await page.goto('/requests');
+    await page.getByTestId('requests-role-teacher').click();
+    await page.getByTestId(`request-row-${tReq.id}`).click();
+    await page.getByTestId('request-reply-input').fill('Checking substitute coverage.');
+    await page.getByTestId('mark-in-review-btn').click();
+    await expect(page.getByTestId('request-detail-drawer')).toHaveCount(0);
+
+    await page.getByTestId('requests-tab-in_review').click();
+    await expect(page.getByTestId(`request-row-${tReq.id}`)).toBeVisible();
+
+    await ownerCtx.dispose();
+    await teacherCtx.dispose();
+    await studentCtx.dispose();
+  });
+
+  test('31. /settings toggles Requests nav visibility & GET /api/staff query filters work', async ({
+    page,
+    playwright,
+  }) => {
+    const ownerCtx = await playwright.request.newContext({ baseURL: 'http://localhost:3000' });
+    await ownerCtx.post('/api/auth/login', { data: { loginCode: 'GSAO01', password: 'Demo@1234' } });
+
+    // Query filtering API
+    const teachersRes = await (
+      await ownerCtx.get('/api/staff?q=GSAT01&role=TEACHER&status=ACTIVE')
+    ).json();
+    expect(teachersRes.staff).toHaveLength(1);
+    expect(teachersRes.staff[0].login_code).toBe('GSAT01');
+
+    const clerksRes = await (await ownerCtx.get('/api/staff?role=ADMIN_CLERK')).json();
+    expect(clerksRes.staff.every((s: { role: string }) => s.role === 'ADMIN_CLERK')).toBe(true);
+
+    // Toggle Ticketing OFF & back ON via /settings UI
+    await page.goto('/login');
+    await page.getByTestId('login-code-input').fill('GSAO01');
+    await page.getByTestId('login-password-input').fill('Demo@1234');
+    await page.getByTestId('login-submit').click();
+    await expect(page).toHaveURL(/\/dashboard/);
+
+    await page.goto('/settings');
+    await expect(page.locator('header nav')).toContainText('Requests');
+    await page.getByTestId('flag-toggle-enableTicketing').click();
+    await expect(page.getByTestId('flag-toggle-enableTicketing')).toContainText('OFF');
+    await expect(page.locator('header nav')).not.toContainText('Requests');
+
+    // Restore ON
+    await page.getByTestId('flag-toggle-enableTicketing').click();
+    await expect(page.getByTestId('flag-toggle-enableTicketing')).toContainText('ON');
+    await expect(page.locator('header nav')).toContainText('Requests');
+
+    await ownerCtx.dispose();
+  });
+
+  test('32. Security guards: unauthenticated 401 and malformed UUID 400 checks', async ({
+    playwright,
+  }) => {
+    const anonCtx = await playwright.request.newContext({ baseURL: 'http://localhost:3000' });
+    const ownerCtx = await playwright.request.newContext({ baseURL: 'http://localhost:3000' });
+    await ownerCtx.post('/api/auth/login', { data: { loginCode: 'GSAO01', password: 'Demo@1234' } });
+
+    const fakeUuid = '11111111-1111-4111-8111-111111111111';
+    expect((await anonCtx.get('/api/dashboard/today-summary')).status()).toBe(401);
+    expect((await anonCtx.get('/api/staff')).status()).toBe(401);
+    expect((await anonCtx.get('/api/praises')).status()).toBe(401);
+    expect((await anonCtx.get('/api/requests')).status()).toBe(401);
+    expect((await anonCtx.delete(`/api/notices/${fakeUuid}`)).status()).toBe(401);
+    expect((await anonCtx.patch(`/api/requests/${fakeUuid}`, { data: { status: 'RESOLVED' } })).status()).toBe(401);
+
+    // Malformed UUIDs must cleanly return 400 (not 500)
+    expect((await ownerCtx.get('/api/students/not-a-uuid/profile')).status()).toBe(400);
+    expect((await ownerCtx.patch('/api/students/not-a-uuid/rusticate', { data: { mode: 'REINSTATE' } })).status()).toBe(400);
+    expect((await ownerCtx.get('/api/staff/not-a-uuid')).status()).toBe(400);
+    expect((await ownerCtx.patch('/api/staff/not-a-uuid/discipline', { data: { mode: 'REINSTATE' } })).status()).toBe(400);
+    expect((await ownerCtx.patch('/api/notices/not-a-uuid', { data: { title: 'Hi' } })).status()).toBe(400);
+    expect((await ownerCtx.delete('/api/notices/not-a-uuid')).status()).toBe(400);
+    expect((await ownerCtx.patch('/api/requests/not-a-uuid', { data: { status: 'RESOLVED' } })).status()).toBe(400);
+
+    await anonCtx.dispose();
+    await ownerCtx.dispose();
+  });
+
+  test('33. Attendance persistence on reload & published PDF download returns application/pdf', async ({
+    page,
+    playwright,
+  }) => {
+    const parentCtx = await playwright.request.newContext({ baseURL: 'http://localhost:3000' });
+    await parentCtx.post('/api/auth/login', { data: { loginCode: 'GSAP01', password: '123456' } });
+
+    // Verify published PDF returns valid PDF bytes
+    const dash = await (await parentCtx.get('/api/parent/children')).json();
+    const childId = dash.children[0].id;
+    const childDash = await (await parentCtx.get(`/api/parent/children/${childId}/dashboard`)).json();
+    const pdfRes = await parentCtx.get(
+      `/api/marks/pdf?examId=${childDash.latestExam.id}&studentId=${childId}`
+    );
+    expect(pdfRes.status()).toBe(200);
+    expect(pdfRes.headers()['content-type']).toContain('application/pdf');
+
+    // Teacher toggles GSA-6A-002 to ABSENT, saves, reloads, confirms persisted, restores PRESENT
+    await page.goto('/login');
+    await page.getByTestId('login-code-input').fill('GSAT01');
+    await page.getByTestId('login-password-input').fill('Demo@1234');
+    await page.getByTestId('login-submit').click();
+    await expect(page).toHaveURL(/\/attendance/);
+
+    const toggle = page.getByTestId('attendance-toggle-GSA-6A-002');
+    await expect(toggle).toBeVisible();
+    for (let i = 0; i < 3; i++) {
+      if ((await toggle.innerText()).includes('ABSENT')) break;
+      await toggle.click();
+    }
+    await page.getByTestId('save-attendance-btn').click();
+    await expect(page.getByTestId('attendance-saved-banner')).toBeVisible();
+
+    await page.reload();
+    await expect(page.getByTestId('attendance-toggle-GSA-6A-002')).toContainText('ABSENT');
+
+    // Restore PRESENT
+    const restore = page.getByTestId('attendance-toggle-GSA-6A-002');
+    for (let i = 0; i < 3; i++) {
+      if ((await restore.innerText()).includes('PRESENT')) break;
+      await restore.click();
+    }
+    await page.getByTestId('save-attendance-btn').click();
+    await expect(page.getByTestId('attendance-saved-banner')).toBeVisible();
+
+    await parentCtx.dispose();
+  });
+
+  test('34. Edit, Delete, and Quick Praise modals dismiss safely on Cancel / Escape', async ({
+    page,
+    playwright,
+  }) => {
+    const ownerCtx = await playwright.request.newContext({ baseURL: 'http://localhost:3000' });
+    await ownerCtx.post('/api/auth/login', { data: { loginCode: 'GSAO01', password: 'Demo@1234' } });
+
+    const originalTitle = `E2E Escape Safety ${Date.now()}`;
+    const created = (
+      await (
+        await ownerCtx.post('/api/notices', {
+          data: { title: originalTitle, body: 'Do not delete or modify.', priority: 'INFO', audience: 'ALL_SCHOOL' },
+        })
+      ).json()
+    ).notice;
+
+    await page.goto('/login');
+    await page.getByTestId('login-code-input').fill('GSAO01');
+    await page.getByTestId('login-password-input').fill('Demo@1234');
+    await page.getByTestId('login-submit').click();
+    await expect(page).toHaveURL(/\/dashboard/);
+
+    const card = page.getByTestId(`dashboard-notice-${created.id}`);
+    await expect(card).toBeVisible();
+
+    // Edit modal Escape keeps original title
+    await card.getByTestId('edit-notice-btn').click();
+    await expect(page.getByTestId('edit-notice-modal')).toBeVisible();
+    await page.getByTestId('edit-notice-title-input').fill('Should Be Discarded');
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('edit-notice-modal')).toHaveCount(0);
+    await expect(card).toContainText(originalTitle);
+
+    // Delete modal Cancel keeps notice alive
+    await card.getByTestId('delete-notice-btn').click();
+    await expect(page.getByTestId('delete-notice-modal')).toBeVisible();
+    await page.getByTestId('cancel-delete-notice-btn').click();
+    await expect(page.getByTestId('delete-notice-modal')).toHaveCount(0);
+    await expect(card).toBeVisible();
+
+    // Quick Praise modal Escape closes safely
+    await page.getByTestId('quick-action-praise').click();
+    await expect(page.getByTestId('quick-praise-modal')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('quick-praise-modal')).toHaveCount(0);
+
+    // Clean up
+    await ownerCtx.delete(`/api/notices/${created.id}`);
+    await ownerCtx.dispose();
+  });
 });
