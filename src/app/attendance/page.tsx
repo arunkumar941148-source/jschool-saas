@@ -4,6 +4,7 @@ import React, { useEffect, useState, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { AppShell } from '@/components/AppShell';
 import { RaiseRequestPanel } from '@/components/RaiseRequestPanel';
+import { TodayPraiseStrip } from '@/components/TodayPraiseStrip';
 import { Check, X, Clock, Save, Sparkles, ShieldAlert, Lock } from 'lucide-react';
 
 type AttendanceStatus = 'PRESENT' | 'ABSENT' | 'LEAVE';
@@ -226,6 +227,13 @@ function AttendanceContent() {
                 'You are temporarily suspended by the Principal and cannot mark attendance for this date.'}
             </p>
           </div>
+        </div>
+      )}
+
+      {/* Conditional Today's Shoutouts strip (hidden when 0 praises today) */}
+      {user?.role === 'TEACHER' && (
+        <div className="mb-4">
+          <TodayPraiseStrip role="TEACHER" />
         </div>
       )}
 

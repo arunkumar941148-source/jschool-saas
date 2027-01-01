@@ -59,8 +59,10 @@ export interface StudentDashboardPayload {
   }>;
   praises: Array<{
     id: string;
+    visibility: string;
     title: string;
     message: string;
+    clapCount: number;
     givenByName: string;
     createdAt: Date;
   }>;
@@ -151,11 +153,26 @@ export async function buildStudentDashboardPayload(
       take: 10,
     }),
     prisma.praise.findMany({
-      where: {
-        school_id: schoolId,
-        recipient_type: 'STUDENT',
-        student_id: student.id,
-      },
+      where: options.parentUserId
+        ? {
+            school_id: schoolId,
+            recipient_type: 'STUDENT',
+            student_id: student.id,
+            revoked_at: null,
+            visibility: { in: ['PARENT_SCOPED', 'HALL_OF_FAME'] },
+          }
+        : {
+            school_id: schoolId,
+            revoked_at: null,
+            OR: [
+              { visibility: 'CAMPUS_WALL' },
+              {
+                recipient_type: 'STUDENT',
+                student_id: student.id,
+                visibility: { in: ['PRIVATE', 'PARENT_SCOPED', 'HALL_OF_FAME'] },
+              },
+            ],
+          },
       include: {
         author: { select: { full_name: true } },
       },
@@ -250,8 +267,10 @@ export async function buildStudentDashboardPayload(
     notices,
     praises: praises.map((p) => ({
       id: p.id,
+      visibility: p.visibility,
       title: p.title,
       message: p.message,
+      clapCount: p.clap_count,
       givenByName: p.author.full_name,
       createdAt: p.created_at,
     })),

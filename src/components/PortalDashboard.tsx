@@ -3,6 +3,11 @@
 import React, { useState } from 'react';
 import { LogoutConfirmModal } from '@/components/LogoutConfirmModal';
 import { RaiseRequestPanel } from '@/components/RaiseRequestPanel';
+import { TodayPraiseStrip } from '@/components/TodayPraiseStrip';
+import {
+  PRAISE_VISIBILITY_OPTIONS,
+  type PraiseVisibilityValue,
+} from '@/lib/praiseMeta';
 import {
   GraduationCap,
   CalendarCheck,
@@ -82,8 +87,10 @@ export interface PortalPayload {
   }>;
   praises?: Array<{
     id: string;
+    visibility?: string;
     title: string;
     message: string;
+    clapCount?: number;
     givenByName: string;
     createdAt: string;
   }>;
@@ -311,6 +318,12 @@ export function PortalDashboard({
           </div>
         )}
 
+        {/* Conditional Today's Praise Strip (hidden completely when 0 praises today) */}
+        <TodayPraiseStrip
+          role={isParent ? 'PARENT' : 'STUDENT'}
+          studentId={isParent ? data.student.id : undefined}
+        />
+
         {/* Praise / Appreciation Card */}
         {data.praises && data.praises.length > 0 && (
           <div
@@ -322,20 +335,39 @@ export function PortalDashboard({
               Praise &amp; Appreciation from Principal
             </div>
             <div className="space-y-2">
-              {data.praises.map((p) => (
-                <div
-                  key={p.id}
-                  className="rounded-xl bg-white/90 p-3 ring-1 ring-emerald-200/70"
-                >
-                  <p className="text-xs font-extrabold text-slate-900">
-                    {p.title}
-                  </p>
-                  <p className="mt-0.5 text-xs text-slate-600">{p.message}</p>
-                  <p className="mt-1 text-[10px] font-semibold text-emerald-700">
-                    — {p.givenByName}
-                  </p>
-                </div>
-              ))}
+              {data.praises.map((p) => {
+                const visMeta = p.visibility
+                  ? PRAISE_VISIBILITY_OPTIONS[p.visibility as PraiseVisibilityValue]
+                  : null;
+                return (
+                  <div
+                    key={p.id}
+                    className="rounded-xl bg-white/90 p-3 ring-1 ring-emerald-200/70"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-xs font-extrabold text-slate-900">
+                        {p.title}
+                      </p>
+                      {visMeta && (
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[9px] font-bold uppercase ring-1 ring-inset ${visMeta.badgeClass}`}
+                        >
+                          {visMeta.label}
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-0.5 text-xs text-slate-600">{p.message}</p>
+                    <div className="mt-1 flex items-center justify-between text-[10px] font-semibold text-emerald-700">
+                      <span>— {p.givenByName}</span>
+                      {typeof p.clapCount === 'number' && p.clapCount > 0 && (
+                        <span className="text-slate-500">
+                          {p.clapCount} acknowledged
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
         )}

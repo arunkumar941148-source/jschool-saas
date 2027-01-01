@@ -5,6 +5,7 @@ import {
   NoticeCategory,
   NoticePriority,
   PraiseRecipientType,
+  PraiseVisibility,
   RequestCategory,
   RequestStatus,
   UserRole,
@@ -576,6 +577,7 @@ async function main() {
           school_id: gsaSchool.id,
           recipient_type: PraiseRecipientType.STUDENT,
           student_id: firstStudent.id,
+          visibility: PraiseVisibility.PARENT_SCOPED,
           title: 'Best Attendance & Discipline',
           message:
             'Keep up your outstanding consistency and classroom leadership this term!',
@@ -588,6 +590,7 @@ async function main() {
         school_id: gsaSchool.id,
         recipient_type: PraiseRecipientType.TEACHER,
         user_id: teacher1.id,
+        visibility: PraiseVisibility.STAFF_WALL,
         title: 'Outstanding Teaching',
         message:
           'Thank you for consistently completing attendance on time and mentoring Class 6-A.',

@@ -5,6 +5,10 @@ import { useRouter } from 'next/navigation';
 import { AppShell } from '@/components/AppShell';
 import { QuickPraiseModal } from '@/components/QuickPraiseModal';
 import {
+  PRAISE_VISIBILITY_OPTIONS,
+  type PraiseVisibilityValue,
+} from '@/lib/praiseMeta';
+import {
   UserCheck,
   Phone,
   X,
@@ -66,8 +70,11 @@ interface StaffDetail {
   };
   praises: Array<{
     id: string;
+    visibility: PraiseVisibilityValue;
     title: string;
     message: string;
+    revokedAt: string | null;
+    clapCount: number;
     createdAt: string;
     givenByName: string;
   }>;
@@ -620,15 +627,70 @@ export default function StaffDirectoryPage() {
 
                     {detail.praises.length > 0 ? (
                       <div className="mt-2 space-y-2">
-                        {detail.praises.map((p) => (
-                          <div
-                            key={p.id}
-                            className="rounded-xl bg-white p-2.5 text-xs ring-1 ring-emerald-200/60"
-                          >
-                            <p className="font-bold text-slate-900">{p.title}</p>
-                            <p className="mt-0.5 text-slate-600">{p.message}</p>
-                          </div>
-                        ))}
+                        {detail.praises.map((p) => {
+                          const visMeta =
+                            PRAISE_VISIBILITY_OPTIONS[p.visibility];
+                          const isRevoked = Boolean(p.revokedAt);
+                          return (
+                            <div
+                              key={p.id}
+                              data-testid={`staff-praise-item-${p.id}`}
+                              className={`rounded-xl p-2.5 text-xs ring-1 ${
+                                isRevoked
+                                  ? 'bg-slate-50 opacity-75 ring-slate-200'
+                                  : 'bg-white ring-emerald-200/60'
+                              }`}
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                <p className="font-bold text-slate-900">
+                                  {p.title}
+                                </p>
+                                <div className="flex items-center gap-1">
+                                  {visMeta && (
+                                    <span
+                                      className={`rounded-full px-2 py-0.5 text-[9px] font-bold uppercase ring-1 ring-inset ${visMeta.badgeClass}`}
+                                    >
+                                      {visMeta.label}
+                                    </span>
+                                  )}
+                                  {isRevoked && (
+                                    <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[9px] font-bold uppercase text-rose-700">
+                                      Revoked
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                              <p className="mt-0.5 text-slate-600">{p.message}</p>
+                              <div className="mt-1.5 flex items-center justify-between text-[10px]">
+                                <span className="text-slate-400">
+                                  {p.clapCount} acknowledged
+                                </span>
+                                <button
+                                  type="button"
+                                  data-testid={`staff-praise-toggle-revoke-${p.id}`}
+                                  onClick={async () => {
+                                    const res = await fetch(`/api/praises/${p.id}`, {
+                                      method: 'PATCH',
+                                      headers: { 'Content-Type': 'application/json' },
+                                      body: JSON.stringify({ revoked: !isRevoked }),
+                                    });
+                                    if (res.ok && selectedId) {
+                                      const dRes = await fetch(`/api/staff/${selectedId}`);
+                                      if (dRes.ok) {
+                                        setDetail((await dRes.json()).staff);
+                                      }
+                                    }
+                                  }}
+                                  className={`font-bold hover:underline ${
+                                    isRevoked ? 'text-emerald-700' : 'text-rose-600'
+                                  }`}
+                                >
+                                  {isRevoked ? 'Restore' : 'Revoke'}
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
                       </div>
                     ) : (
                       <p className="text-xs text-slate-500">

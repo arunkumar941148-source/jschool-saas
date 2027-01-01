@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { AppShell } from '@/components/AppShell';
 import { StaffAttendanceCard } from '@/components/StaffAttendanceCard';
+import { TodayPraiseStrip } from '@/components/TodayPraiseStrip';
 import {
   Users,
   FileSpreadsheet,
@@ -227,6 +228,9 @@ export default function ClerkDashboardPage() {
             Student Attendance: View Only &bull; Publish / Settings: Owner Only
           </span>
         </div>
+
+        {/* Conditional Today's Shoutouts strip (hidden when 0 praises today) */}
+        <TodayPraiseStrip role="ADMIN_CLERK" />
 
         {/* Quick Action Tiles (Clerk Scope Only) */}
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">

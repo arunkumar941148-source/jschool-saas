@@ -160,15 +160,29 @@ const openApiSpec = {
     '/api/praises': {
       get: {
         tags: ['Praises'],
-        summary: 'Fetch role-scoped praises / appreciation badges',
+        summary: 'Fetch tenant- & ACL-scoped praises (?scope=today in Asia/Kolkata & ?visibility=...)',
         security: [{ cookieAuth: [] }],
         responses: { '200': { description: 'OK' }, '403': { description: 'Forbidden' } },
       },
       post: {
         tags: ['Praises'],
-        summary: 'Create a praise / appreciation record for a student or teacher (SCHOOL_OWNER/SUPER_ADMIN)',
+        summary: 'Create a praise record with explicit visibility (SCHOOL_OWNER/SUPER_ADMIN)',
         security: [{ cookieAuth: [] }],
-        responses: { '201': { description: 'Created' }, '403': { description: 'Forbidden' } },
+        responses: { '201': { description: 'Created' }, '400': { description: 'Incompatible visibility' }, '403': { description: 'Forbidden' } },
+      },
+    },
+    '/api/praises/{id}': {
+      patch: {
+        tags: ['Praises'],
+        summary: 'Update visibility or soft-revoke (OWNER only), or increment clap counter (authorized viewer)',
+        security: [{ cookieAuth: [] }],
+        responses: { '200': { description: 'Updated' }, '403': { description: 'Forbidden' }, '404': { description: 'Not found' } },
+      },
+      delete: {
+        tags: ['Praises'],
+        summary: 'Delete praise record (SCHOOL_OWNER/SUPER_ADMIN only)',
+        security: [{ cookieAuth: [] }],
+        responses: { '200': { description: 'Deleted' }, '403': { description: 'Forbidden' }, '404': { description: 'Not found' } },
       },
     },
     '/api/clerk/directory': {
