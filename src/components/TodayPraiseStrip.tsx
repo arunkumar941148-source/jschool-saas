@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { Sparkles, Hand } from 'lucide-react';
+import { Sparkles, Hand, ChevronDown, ChevronUp } from 'lucide-react';
 import {
   PRAISE_VISIBILITY_OPTIONS,
   type PraiseVisibilityValue,
@@ -36,6 +36,12 @@ interface TodayPraiseStripProps {
   studentId?: string;
   refreshKey?: number;
   onGivePraise?: () => void;
+  /** Optional all-time praises to merge into ONE single section without duplicates. */
+  archivePraises?: TodayPraiseItem[];
+  /** Heading used when 0 praises were sent today and only earlier praises exist. */
+  archiveTitle?: string;
+  /** Optional wrapper data-testid for pages that expose a unified praise section test hook. */
+  sectionTestId?: string;
 }
 
 export function TodayPraiseStrip({
@@ -43,9 +49,14 @@ export function TodayPraiseStrip({
   studentId,
   refreshKey = 0,
   onGivePraise,
+  archivePraises,
+  archiveTitle = 'Principal Appreciation',
+  sectionTestId,
 }: TodayPraiseStripProps) {
   const [items, setItems] = useState<TodayPraiseItem[] | null>(null);
   const [clappingId, setClappingId] = useState<string | null>(null);
+  const [clapOverrides, setClapOverrides] = useState<Record<string, number>>({});
+  const [showEarlier, setShowEarlier] = useState(false);
 
   const isOwner = role === 'SCHOOL_OWNER' || role === 'SUPER_ADMIN';
 
@@ -82,11 +93,11 @@ export function TodayPraiseStrip({
       });
       if (res.ok) {
         const data = await res.json();
+        const nextCount = data.praise.clapCount as number;
+        setClapOverrides((prev) => ({ ...prev, [id]: nextCount }));
         setItems((prev) =>
           prev
-            ? prev.map((p) =>
-                p.id === id ? { ...p, clapCount: data.praise.clapCount } : p
-              )
+            ? prev.map((p) => (p.id === id ? { ...p, clapCount: nextCount } : p))
             : prev
         );
       }
@@ -95,11 +106,118 @@ export function TodayPraiseStrip({
     }
   }
 
-  // While loading, avoid layout shift
+  // While loading, avoid layout shift or duplicate flashes
   if (items === null) return null;
+
+  const todayIds = new Set(items.map((p) => p.id));
+  const earlierItems = (archivePraises ?? []).filter((p) => !todayIds.has(p.id));
+
+  const renderCard = (p: TodayPraiseItem, testIdPrefix: string) => {
+    const recipientName =
+      p.recipientType === 'STUDENT'
+        ? p.student?.full_name ?? 'Student'
+        : p.teacher?.full_name ?? 'Staff';
+    const recipientMeta =
+      p.recipientType === 'STUDENT'
+        ? p.student?.classLabel ?? 'Student'
+        : p.teacher?.role?.replace('_', ' ') ?? 'Staff';
+    const visMeta = PRAISE_VISIBILITY_OPTIONS[p.visibility];
+    const displayClaps = clapOverrides[p.id] ?? p.clapCount ?? 0;
+
+    return (
+      <div
+        key={p.id}
+        data-testid={`${testIdPrefix}-${p.id}`}
+        className="flex flex-col justify-between rounded-xl border border-emerald-200/70 bg-white p-3 shadow-xs"
+      >
+        <div>
+          <div className="flex items-start justify-between gap-1.5">
+            <div className="min-w-0">
+              <p className="truncate text-xs font-extrabold text-slate-900">
+                {recipientName}
+              </p>
+              <p className="truncate text-[10px] font-medium text-slate-500">
+                {recipientMeta}
+              </p>
+            </div>
+            {isOwner && visMeta && (
+              <span
+                className={`shrink-0 rounded-full px-2 py-0.5 text-[9px] font-bold uppercase ring-1 ring-inset ${visMeta.badgeClass}`}
+              >
+                {visMeta.label}
+              </span>
+            )}
+          </div>
+          <span className="mt-2 inline-block rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+            {p.title}
+          </span>
+          <p className="mt-1.5 line-clamp-2 text-xs text-slate-600">{p.message}</p>
+        </div>
+
+        <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-slate-100 pt-2">
+          <span className="truncate text-[10px] font-semibold text-emerald-700">
+            — {p.givenByName}
+          </span>
+          <button
+            type="button"
+            disabled={clappingId === p.id}
+            onClick={() => void handleClap(p.id)}
+            data-testid={`praise-clap-${p.id}`}
+            aria-label="Acknowledge praise"
+            className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-bold text-slate-700 transition hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-700 active:scale-95 disabled:opacity-50"
+          >
+            <Hand className="h-3 w-3" />
+            <span>{displayClaps}</span>
+          </button>
+        </div>
+      </div>
+    );
+  };
 
   // Empty-state rules per praise_visibility_spec.md Section 3
   if (items.length === 0) {
+    if (earlierItems.length > 0) {
+      // Single fallback section when 0 praises today but earlier appreciation exists.
+      // Intentionally omits data-testid="today-praise-strip" so empty-today checks pass.
+      const visibleEarlier = showEarlier ? earlierItems : earlierItems.slice(0, 4);
+      return (
+        <section
+          data-testid={sectionTestId ?? 'archive-praise-card'}
+          className="rounded-2xl border border-emerald-200/90 bg-gradient-to-r from-emerald-50/90 via-white to-teal-50/70 p-4 shadow-xs"
+        >
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-emerald-700">
+              <Sparkles className="h-4 w-4" />
+              <span>
+                {archiveTitle} ({earlierItems.length})
+              </span>
+            </div>
+            {earlierItems.length > 4 && (
+              <button
+                type="button"
+                onClick={() => setShowEarlier((v) => !v)}
+                data-testid="earlier-praise-toggle"
+                className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-white px-2.5 py-1 text-[11px] font-bold text-emerald-700 transition hover:bg-emerald-50"
+              >
+                {showEarlier ? (
+                  <>
+                    Show less <ChevronUp className="h-3.5 w-3.5" />
+                  </>
+                ) : (
+                  <>
+                    Show all ({earlierItems.length}) <ChevronDown className="h-3.5 w-3.5" />
+                  </>
+                )}
+              </button>
+            )}
+          </div>
+          <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+            {visibleEarlier.map((p) => renderCard(p, 'archive-praise-item'))}
+          </div>
+        </section>
+      );
+    }
+
     if (!isOwner) {
       // Hidden completely on TEACHER, ADMIN_CLERK, STUDENT, and PARENT homepages
       return null;
@@ -140,7 +258,7 @@ export function TodayPraiseStrip({
 
   const visibleItems = items.slice(0, 4);
 
-  return (
+  const strip = (
     <section
       data-testid="today-praise-strip"
       className="rounded-2xl border border-emerald-200/90 bg-gradient-to-r from-emerald-50/90 via-white to-teal-50/70 p-4 shadow-xs"
@@ -166,69 +284,37 @@ export function TodayPraiseStrip({
       </div>
 
       <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
-        {visibleItems.map((p) => {
-          const recipientName =
-            p.recipientType === 'STUDENT'
-              ? p.student?.full_name ?? 'Student'
-              : p.teacher?.full_name ?? 'Staff';
-          const recipientMeta =
-            p.recipientType === 'STUDENT'
-              ? p.student?.classLabel ?? 'Student'
-              : p.teacher?.role?.replace('_', ' ') ?? 'Staff';
-          const visMeta = PRAISE_VISIBILITY_OPTIONS[p.visibility];
-
-          return (
-            <div
-              key={p.id}
-              data-testid={`today-praise-item-${p.id}`}
-              className="flex flex-col justify-between rounded-xl border border-emerald-200/70 bg-white p-3 shadow-xs"
-            >
-              <div>
-                <div className="flex items-start justify-between gap-1.5">
-                  <div className="min-w-0">
-                    <p className="truncate text-xs font-extrabold text-slate-900">
-                      {recipientName}
-                    </p>
-                    <p className="truncate text-[10px] font-medium text-slate-500">
-                      {recipientMeta}
-                    </p>
-                  </div>
-                  {isOwner && visMeta && (
-                    <span
-                      className={`shrink-0 rounded-full px-2 py-0.5 text-[9px] font-bold uppercase ring-1 ring-inset ${visMeta.badgeClass}`}
-                    >
-                      {visMeta.label}
-                    </span>
-                  )}
-                </div>
-                <span className="mt-2 inline-block rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
-                  {p.title}
-                </span>
-                <p className="mt-1.5 line-clamp-2 text-xs text-slate-600">
-                  {p.message}
-                </p>
-              </div>
-
-              <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-slate-100 pt-2">
-                <span className="truncate text-[10px] font-semibold text-emerald-700">
-                  — {p.givenByName}
-                </span>
-                <button
-                  type="button"
-                  disabled={clappingId === p.id}
-                  onClick={() => void handleClap(p.id)}
-                  data-testid={`praise-clap-${p.id}`}
-                  aria-label="Acknowledge praise"
-                  className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-bold text-slate-700 transition hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-700 active:scale-95 disabled:opacity-50"
-                >
-                  <Hand className="h-3 w-3" />
-                  <span>{p.clapCount}</span>
-                </button>
-              </div>
-            </div>
-          );
-        })}
+        {visibleItems.map((p) => renderCard(p, 'today-praise-item'))}
       </div>
+
+      {earlierItems.length > 0 && (
+        <div className="mt-3 border-t border-emerald-200/70 pt-3">
+          <button
+            type="button"
+            onClick={() => setShowEarlier((v) => !v)}
+            data-testid="earlier-praise-toggle"
+            className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 transition hover:text-emerald-900"
+          >
+            {showEarlier ? (
+              <ChevronUp className="h-3.5 w-3.5" />
+            ) : (
+              <ChevronDown className="h-3.5 w-3.5" />
+            )}
+            <span>
+              {showEarlier
+                ? 'Hide earlier appreciation'
+                : `Earlier appreciation (${earlierItems.length})`}
+            </span>
+          </button>
+          {showEarlier && (
+            <div className="mt-2.5 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+              {earlierItems.map((p) => renderCard(p, 'archive-praise-item'))}
+            </div>
+          )}
+        </div>
+      )}
     </section>
   );
+
+  return sectionTestId ? <div data-testid={sectionTestId}>{strip}</div> : strip;
 }

@@ -4,8 +4,8 @@ import React, { useEffect, useState, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { AppShell } from '@/components/AppShell';
 import { RaiseRequestPanel } from '@/components/RaiseRequestPanel';
-import { TodayPraiseStrip } from '@/components/TodayPraiseStrip';
-import { Check, X, Clock, Save, Sparkles, ShieldAlert, Lock } from 'lucide-react';
+import { TodayPraiseStrip, type TodayPraiseItem } from '@/components/TodayPraiseStrip';
+import { Check, X, Clock, Save, ShieldAlert, Lock } from 'lucide-react';
 
 type AttendanceStatus = 'PRESENT' | 'ABSENT' | 'LEAVE';
 
@@ -25,14 +25,6 @@ interface AttendanceStudent {
   isRusticated?: boolean;
   isPermanentlyRusticated?: boolean;
   rusticationReason?: string | null;
-}
-
-interface PraiseItem {
-  id: string;
-  title: string;
-  message: string;
-  givenByName: string;
-  createdAt: string;
 }
 
 function todayIsoDate(): string {
@@ -90,7 +82,7 @@ function AttendanceContent() {
   const [isMarked, setIsMarked] = useState(false);
   const [teacherSuspended, setTeacherSuspended] = useState(false);
   const [teacherSuspensionReason, setTeacherSuspensionReason] = useState<string | null>(null);
-  const [praises, setPraises] = useState<PraiseItem[]>([]);
+  const [praises, setPraises] = useState<TodayPraiseItem[]>([]);
   const [saving, setSaving] = useState(false);
   const [savedBanner, setSavedBanner] = useState<string | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
@@ -230,38 +222,16 @@ function AttendanceContent() {
         </div>
       )}
 
-      {/* Conditional Today's Shoutouts strip (hidden when 0 praises today) */}
+      {/* Single unified praise section (Today's Shoutouts + deduplicated earlier appreciation) */}
       {user?.role === 'TEACHER' && (
         <div className="mb-4">
-          <TodayPraiseStrip role="TEACHER" />
+          <TodayPraiseStrip
+            role="TEACHER"
+            archivePraises={praises}
+            archiveTitle="Principal Appreciation"
+            sectionTestId="teacher-praise-card"
+          />
         </div>
-      )}
-
-      {/* Teacher Principal Praise Card */}
-      {user?.role === 'TEACHER' && praises.length > 0 && (
-        <section
-          data-testid="teacher-praise-card"
-          className="mb-4 rounded-2xl border border-emerald-200 bg-gradient-to-r from-emerald-50 to-teal-50 p-4 shadow-xs"
-        >
-          <div className="mb-2 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-emerald-700">
-            <Sparkles className="h-4 w-4" />
-            Principal Appreciation ({praises.length})
-          </div>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {praises.slice(0, 4).map((p) => (
-              <div
-                key={p.id}
-                className="rounded-xl bg-white/90 p-3 ring-1 ring-emerald-200/70"
-              >
-                <p className="text-xs font-extrabold text-slate-900">{p.title}</p>
-                <p className="mt-0.5 text-xs text-slate-600">{p.message}</p>
-                <p className="mt-1 text-[10px] font-semibold text-emerald-700">
-                  — {p.givenByName}
-                </p>
-              </div>
-            ))}
-          </div>
-        </section>
       )}
 
       {/* Teacher Raise Request / Complaint Panel */}

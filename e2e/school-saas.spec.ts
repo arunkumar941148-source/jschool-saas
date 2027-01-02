@@ -753,9 +753,14 @@ test.describe('JSchool SaaS v2.2 E2E Suite', () => {
     await page.getByTestId('login-password-input').fill('Demo@1234');
     await page.getByTestId('login-submit').click();
     await expect(page).toHaveURL(/\/attendance/);
-    await expect(page.getByTestId('teacher-praise-card')).toContainText(
-      'Outstanding Teaching'
-    );
+    await page.waitForLoadState('networkidle');
+    const teacherPraiseCard = page.getByTestId('teacher-praise-card');
+    await expect(teacherPraiseCard).toBeVisible();
+    const earlierToggle = teacherPraiseCard.getByTestId('earlier-praise-toggle');
+    if ((await earlierToggle.count()) > 0) {
+      await earlierToggle.click();
+    }
+    await expect(teacherPraiseCard).toContainText('Outstanding Teaching');
 
     // Student sees seeded praise on /student
     await page.getByTestId('logout-btn').click();

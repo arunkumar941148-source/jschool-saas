@@ -275,4 +275,48 @@ test.describe('Praise Visibility & Today Strip E2E Suite', () => {
       await owner.dispose();
     }
   });
+
+  test('PV3. Teacher /attendance shows only one unified praise section with no duplicate today cards', async ({
+    page,
+    playwright,
+  }) => {
+    const owner = await playwright.request.newContext({ baseURL: BASE_URL });
+    await loginApi(owner, 'GSAO01', 'Demo@1234');
+    let createdId: string | null = null;
+
+    try {
+      const studentsRes = await owner.get('/api/students?limit=5');
+      expect(studentsRes.status()).toBe(200);
+      const studentId = ((await studentsRes.json()).students as Array<{ id: string }>)[0].id;
+
+      const createRes = await owner.post('/api/praises', {
+        data: {
+          recipientType: 'STUDENT',
+          studentId,
+          visibility: 'CAMPUS_WALL',
+          title: 'Single Section Check',
+          message: 'Should appear only once for teachers.',
+        },
+      });
+      expect(createRes.status()).toBe(201);
+      createdId = (await createRes.json()).praise.id as string;
+
+      await page.goto('/login');
+      await page.getByTestId('login-code-input').fill('GSAT01');
+      await page.getByTestId('login-password-input').fill('Demo@1234');
+      await page.getByTestId('login-submit').click();
+      await expect(page).toHaveURL(/\/attendance/);
+      await page.waitForLoadState('networkidle');
+
+      await expect(page.getByTestId('today-praise-strip')).toHaveCount(1);
+      await expect(page.getByTestId('teacher-praise-card')).toHaveCount(1);
+      await expect(page.getByText('Single Section Check')).toHaveCount(1);
+      await expect(page.getByText(/Principal Appreciation/i)).toHaveCount(0);
+    } finally {
+      if (createdId) {
+        await owner.delete(`/api/praises/${createdId}`);
+      }
+      await owner.dispose();
+    }
+  });
 });
