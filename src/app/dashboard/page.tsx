@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { AppShell } from '@/components/AppShell';
 import { Student360Drawer } from '@/components/Student360Drawer';
 import { QuickPraiseModal } from '@/components/QuickPraiseModal';
+import { TodayPraiseStrip } from '@/components/TodayPraiseStrip';
 import { DeleteNoticeModal } from '@/components/DeleteNoticeModal';
 import { EditNoticeModal, EditableNotice } from '@/components/EditNoticeModal';
 import {
@@ -117,6 +118,7 @@ export default function DashboardPage() {
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
   const [praiseModalOpen, setPraiseModalOpen] = useState(false);
   const [praiseToast, setPraiseToast] = useState<string | null>(null);
+  const [praiseRefreshKey, setPraiseRefreshKey] = useState(0);
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; title: string } | null>(null);
   const [editTarget, setEditTarget] = useState<EditableNotice | null>(null);
   const [deletingNotice, setDeletingNotice] = useState(false);
@@ -435,6 +437,13 @@ export default function DashboardPage() {
           </Link>
         </section>
 
+        {/* Conditional Today's Recognition strip (or compact 1-line nudge when empty) */}
+        <TodayPraiseStrip
+          role="SCHOOL_OWNER"
+          refreshKey={praiseRefreshKey}
+          onGivePraise={() => setPraiseModalOpen(true)}
+        />
+
         {/* Unmarked Classes Today */}
         <section
           data-testid="unmarked-classes-card"
@@ -600,6 +609,7 @@ export default function DashboardPage() {
           open={praiseModalOpen}
           onClose={() => setPraiseModalOpen(false)}
           onSent={(name) => {
+            setPraiseRefreshKey((k) => k + 1);
             setPraiseToast(
               `Praise sent to ${name}! They'll see it on their dashboard.`
             );

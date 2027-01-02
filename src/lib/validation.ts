@@ -163,11 +163,20 @@ export const staffDisciplineSchema = z.object({
   reason: z.string().trim().max(500).optional().nullable(),
 });
 
+export const praiseVisibilityEnum = z.enum([
+  'PRIVATE',
+  'PARENT_SCOPED',
+  'STAFF_WALL',
+  'CAMPUS_WALL',
+  'HALL_OF_FAME',
+]);
+
 export const createPraiseSchema = z
   .object({
     recipientType: z.enum(['STUDENT', 'TEACHER']),
     studentId: z.string().uuid().optional().nullable(),
     userId: z.string().uuid().optional().nullable(),
+    visibility: praiseVisibilityEnum.optional(),
     title: z.string().trim().min(2, 'Title is required').max(120),
     message: z.string().trim().min(2, 'Message is required').max(1000),
   })
@@ -178,6 +187,22 @@ export const createPraiseSchema = z
     {
       message:
         'studentId is required for STUDENT praise and userId is required for TEACHER praise',
+    }
+  );
+
+export const updatePraiseSchema = z
+  .object({
+    visibility: praiseVisibilityEnum.optional(),
+    revoked: z.boolean().optional(),
+    action: z.literal('CLAP').optional(),
+  })
+  .refine(
+    (data) =>
+      data.visibility !== undefined ||
+      data.revoked !== undefined ||
+      data.action === 'CLAP',
+    {
+      message: 'Provide visibility, revoked flag, or CLAP action.',
     }
   );
 

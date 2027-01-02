@@ -1,7 +1,14 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { Sparkles, X, Search, Check } from 'lucide-react';
+import { Sparkles, X, Search, Check, ShieldCheck } from 'lucide-react';
+import {
+  PRAISE_VISIBILITY_OPTIONS,
+  STUDENT_VISIBILITY_OPTIONS,
+  TEACHER_VISIBILITY_OPTIONS,
+  getDefaultVisibilityForRecipient,
+  type PraiseVisibilityValue,
+} from '@/lib/praiseMeta';
 
 export interface PraiseRecipientOption {
   id: string;
@@ -19,7 +26,7 @@ export interface InitialPraiseRecipient {
 interface QuickPraiseModalProps {
   open: boolean;
   onClose: () => void;
-  onSent: (recipientName: string) => void;
+  onSent: (recipientName: string, visibility?: PraiseVisibilityValue) => void;
   initialRecipient?: InitialPraiseRecipient | null;
 }
 
@@ -62,6 +69,9 @@ export function QuickPraiseModal({
     (initialRecipient?.type ?? 'TEACHER') === 'TEACHER'
       ? TEACHER_PRESETS[0]
       : STUDENT_PRESETS[0]
+  );
+  const [visibility, setVisibility] = useState<PraiseVisibilityValue>(
+    getDefaultVisibilityForRecipient(initialRecipient?.type ?? 'TEACHER')
   );
   const [message, setMessage] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -151,6 +161,10 @@ export function QuickPraiseModal({
   if (!open) return null;
 
   const presets = recipientType === 'TEACHER' ? TEACHER_PRESETS : STUDENT_PRESETS;
+  const visibilityChoices =
+    recipientType === 'TEACHER'
+      ? TEACHER_VISIBILITY_OPTIONS
+      : STUDENT_VISIBILITY_OPTIONS;
 
   function switchType(next: 'TEACHER' | 'STUDENT') {
     if (next === recipientType) return;
@@ -159,6 +173,7 @@ export function QuickPraiseModal({
     setQuery('');
     setOptions([]);
     setSelectedTitle(next === 'TEACHER' ? TEACHER_PRESETS[0] : STUDENT_PRESETS[0]);
+    setVisibility(getDefaultVisibilityForRecipient(next));
     setError(null);
   }
 
@@ -183,6 +198,7 @@ export function QuickPraiseModal({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           recipientType,
+          visibility,
           ...(recipientType === 'STUDENT'
             ? { studentId: selected.id }
             : { userId: selected.id }),
@@ -195,7 +211,7 @@ export function QuickPraiseModal({
         setError(data.error || 'Failed to send praise.');
         return;
       }
-      onSent(selected.name);
+      onSent(selected.name, visibility);
       onClose();
     } finally {
       setSubmitting(false);
@@ -403,6 +419,41 @@ export function QuickPraiseModal({
               placeholder="Add a quick word of appreciation..."
               className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs outline-none focus:border-emerald-500"
             />
+          </div>
+
+          {/* Step 4: Visibility Scope & Audience Transparency */}
+          <div>
+            <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              {initialRecipient ? 'Who Can See This' : '4. Who Can See This'}
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {visibilityChoices.map((vis) => {
+                const meta = PRAISE_VISIBILITY_OPTIONS[vis];
+                const active = visibility === vis;
+                return (
+                  <button
+                    key={vis}
+                    type="button"
+                    onClick={() => setVisibility(vis)}
+                    data-testid={`praise-visibility-${vis.toLowerCase()}`}
+                    className={`rounded-full border px-3 py-1.5 text-xs font-bold transition active:scale-[0.98] ${
+                      active
+                        ? 'border-slate-900 bg-slate-900 text-white shadow-xs'
+                        : 'border-slate-200 bg-white text-slate-700 hover:border-teal-300 hover:bg-slate-50'
+                    }`}
+                  >
+                    {meta.label}
+                  </button>
+                );
+              })}
+            </div>
+            <p
+              data-testid="praise-visibility-helper"
+              className="mt-2 flex items-start gap-1.5 rounded-xl bg-slate-50 px-3 py-2 text-[11px] font-medium text-slate-600 ring-1 ring-inset ring-slate-200/70"
+            >
+              <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-teal-600" />
+              <span>{PRAISE_VISIBILITY_OPTIONS[visibility].helperText}</span>
+            </p>
           </div>
 
           {error && (

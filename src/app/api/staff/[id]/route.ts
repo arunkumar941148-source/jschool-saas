@@ -57,8 +57,11 @@ export async function GET(
         orderBy: { created_at: 'desc' },
         select: {
           id: true,
+          visibility: true,
           title: true,
           message: true,
+          revoked_at: true,
+          clap_count: true,
           created_at: true,
           author: { select: { full_name: true, login_code: true } },
         },
@@ -120,8 +123,11 @@ export async function GET(
       },
       praises: staff.praises_received.map((p) => ({
         id: p.id,
+        visibility: p.visibility,
         title: p.title,
         message: p.message,
+        revokedAt: p.revoked_at,
+        clapCount: p.clap_count,
         createdAt: p.created_at,
         givenByName: p.author.full_name,
       })),

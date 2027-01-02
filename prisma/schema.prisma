@@ -46,6 +46,14 @@ enum PraiseRecipientType {
   TEACHER
 }
 
+enum PraiseVisibility {
+  PRIVATE
+  PARENT_SCOPED
+  STAFF_WALL
+  CAMPUS_WALL
+  HALL_OF_FAME
+}
+
 enum RequestStatus {
   OPEN
   IN_REVIEW
@@ -366,9 +374,12 @@ model Praise {
   recipient_type PraiseRecipientType
   student_id     String?             @db.Uuid
   user_id        String?             @db.Uuid
+  visibility     PraiseVisibility    @default(PARENT_SCOPED)
   title          String
   message        String              @db.Text
   given_by       String              @db.Uuid
+  revoked_at     DateTime?
+  clap_count     Int                 @default(0)
   created_at     DateTime            @default(now())
 
   school  School   @relation(fields: [school_id], references: [id], onDelete: Cascade)
@@ -376,6 +387,7 @@ model Praise {
   user    User?    @relation("PraiseRecipientUser", fields: [user_id], references: [id], onDelete: Cascade)
   author  User     @relation("PraiseGivenBy", fields: [given_by], references: [id], onDelete: Restrict)
 
+  @@index([school_id, visibility, created_at(sort: Desc)])
   @@index([school_id, student_id])
   @@index([school_id, user_id])
   @@map("praises")

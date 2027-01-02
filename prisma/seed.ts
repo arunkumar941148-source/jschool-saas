@@ -5,6 +5,7 @@ import {
   NoticeCategory,
   NoticePriority,
   PraiseRecipientType,
+  PraiseVisibility,
   RequestCategory,
   RequestStatus,
   UserRole,
@@ -32,9 +33,15 @@ function deterministicToken(seed: string): string {
 }
 
 async function main() {
-  console.log('Seeding JSchool SaaS v2.2 (GSA, SPR02, SYS)...');
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error(
+      'Refusing to run prisma/seed.ts in production environment.'
+    );
+  }
 
-  // Deterministic demo credentials ONLY for local/E2E testing
+  console.log('Seeding JSchool SaaS (GSA, SPR02, SYS)...');
+
+  // Local/E2E test credentials only (hashed with bcrypt before storage)
   const staffPasswordHash = await bcrypt.hash('Demo@1234', 10);
   const demoPinHash = await bcrypt.hash('123456', 10);
 
@@ -576,6 +583,7 @@ async function main() {
           school_id: gsaSchool.id,
           recipient_type: PraiseRecipientType.STUDENT,
           student_id: firstStudent.id,
+          visibility: PraiseVisibility.PARENT_SCOPED,
           title: 'Best Attendance & Discipline',
           message:
             'Keep up your outstanding consistency and classroom leadership this term!',
@@ -588,6 +596,7 @@ async function main() {
         school_id: gsaSchool.id,
         recipient_type: PraiseRecipientType.TEACHER,
         user_id: teacher1.id,
+        visibility: PraiseVisibility.STAFF_WALL,
         title: 'Outstanding Teaching',
         message:
           'Thank you for consistently completing attendance on time and mentoring Class 6-A.',
@@ -708,9 +717,7 @@ async function main() {
     },
   });
 
-  console.log('Seed completed!');
-  console.log('GSA Accounts: GSAO01, GSAC01, GSAT01, GSAT02 (Demo@1234) | GSAP01, GSAS01 (PIN: 123456)');
-  console.log('SPR02 Owner: SPR02O01 (Demo@1234) | Super Admin: SYSA01 (Demo@1234)');
+  console.log('Seed completed! (Credentials are not logged to output.)');
 }
 
 main()

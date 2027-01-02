@@ -544,4 +544,25 @@ test.describe('Defensive Security Checks', () => {
       await ctx.dispose();
     }
   });
+
+  test('S11. /login exposes no hardcoded passwords or demo quick-fill buttons in HTML or DOM', async ({
+    page,
+    playwright,
+  }) => {
+    const ctx = await playwright.request.newContext({ baseURL: BASE_URL });
+    try {
+      const html = await (await ctx.get('/login')).text();
+      expect(html).not.toContain('Demo@1234');
+      expect(html).not.toContain('Demo Accounts');
+
+      await page.goto('/login');
+      await expect(page.getByTestId('login-code-input')).toBeVisible();
+      const bodyText = await page.locator('body').innerText();
+      expect(bodyText).not.toContain('Demo@1234');
+      expect(bodyText).not.toContain('123456');
+      expect(bodyText).not.toContain('Demo Accounts');
+    } finally {
+      await ctx.dispose();
+    }
+  });
 });

@@ -753,9 +753,14 @@ test.describe('JSchool SaaS v2.2 E2E Suite', () => {
     await page.getByTestId('login-password-input').fill('Demo@1234');
     await page.getByTestId('login-submit').click();
     await expect(page).toHaveURL(/\/attendance/);
-    await expect(page.getByTestId('teacher-praise-card')).toContainText(
-      'Outstanding Teaching'
-    );
+    await page.waitForLoadState('networkidle');
+    const teacherPraiseCard = page.getByTestId('teacher-praise-card');
+    await expect(teacherPraiseCard).toBeVisible();
+    const earlierToggle = teacherPraiseCard.getByTestId('earlier-praise-toggle');
+    if ((await earlierToggle.count()) > 0) {
+      await earlierToggle.click();
+    }
+    await expect(teacherPraiseCard).toContainText('Outstanding Teaching');
 
     // Student sees seeded praise on /student
     await page.getByTestId('logout-btn').click();
@@ -767,7 +772,14 @@ test.describe('JSchool SaaS v2.2 E2E Suite', () => {
     await expect(page.getByTestId('login-code-input')).toHaveValue('GSAS01');
     await page.getByTestId('login-submit').click();
     await expect(page).toHaveURL(/\/student/);
-    await expect(page.getByTestId('student-praise-card')).toContainText(
+    await page.waitForLoadState('networkidle');
+    const studentPraiseCard = page.getByTestId('student-praise-card');
+    await expect(studentPraiseCard).toBeVisible();
+    const studentEarlierToggle = studentPraiseCard.getByTestId('earlier-praise-toggle');
+    if ((await studentEarlierToggle.count()) > 0) {
+      await studentEarlierToggle.click();
+    }
+    await expect(studentPraiseCard).toContainText(
       'Best Attendance & Discipline'
     );
 
@@ -781,7 +793,14 @@ test.describe('JSchool SaaS v2.2 E2E Suite', () => {
     await expect(page.getByTestId('login-code-input')).toHaveValue('GSAP01');
     await page.getByTestId('login-submit').click();
     await expect(page).toHaveURL(/\/parent/);
-    await expect(page.getByTestId('parent-praise-card')).toContainText(
+    await page.waitForLoadState('networkidle');
+    const parentPraiseCard = page.getByTestId('parent-praise-card');
+    await expect(parentPraiseCard).toBeVisible();
+    const parentEarlierToggle = parentPraiseCard.getByTestId('earlier-praise-toggle');
+    if ((await parentEarlierToggle.count()) > 0) {
+      await parentEarlierToggle.click();
+    }
+    await expect(parentPraiseCard).toContainText(
       'Best Attendance & Discipline'
     );
   });
@@ -1080,41 +1099,60 @@ test.describe('JSchool SaaS v2.2 E2E Suite', () => {
 
   test('22. In-place Quick Praise Modal on /dashboard stays on page, shows toast, and reuses pre-filled on /staff', async ({
     page,
+    playwright,
   }) => {
-    await page.goto('/login');
-    await page.getByTestId('login-code-input').fill('GSAO01');
-    await page.getByTestId('login-password-input').fill('Demo@1234');
-    await page.getByTestId('login-submit').click();
-    await expect(page).toHaveURL(/\/dashboard/);
+    const ownerCtx = await playwright.request.newContext({ baseURL: 'http://localhost:3000' });
+    await ownerCtx.post('/api/auth/login', { data: { loginCode: 'GSAO01', password: 'Demo@1234' } });
+    const beforeList = (await (await ownerCtx.get('/api/praises')).json()).praises as Array<{ id: string }>;
+    const beforeIds = new Set(beforeList.map((p) => p.id));
 
-    // Open Quick Praise Modal in-place on /dashboard (no redirect)
-    await page.getByTestId('quick-action-praise').click();
-    await expect(page.getByTestId('quick-praise-modal')).toBeVisible();
-    await expect(page).toHaveURL(/\/dashboard/);
+    try {
+      await page.goto('/login');
+      await page.getByTestId('login-code-input').fill('GSAO01');
+      await page.getByTestId('login-password-input').fill('Demo@1234');
+      await page.getByTestId('login-submit').click();
+      await expect(page).toHaveURL(/\/dashboard/);
 
-    // Toggle to Student, search Aarav, select chip, send with empty optional note
-    await page.getByTestId('praise-type-student').click();
-    await page.getByTestId('praise-recipient-search').fill('Aarav');
-    await expect(page.getByTestId('praise-recipient-options')).toContainText('Aarav');
-    await page.getByTestId('praise-recipient-options').locator('button').first().click();
-    await expect(page.getByTestId('praise-selected-recipient')).toBeVisible();
-    await page.getByTestId('praise-chip-academic-excellence').click();
-    await page.getByTestId('praise-send-btn').click();
+      // Open Quick Praise Modal in-place on /dashboard (no redirect)
+      await page.getByTestId('quick-action-praise').click();
+      await expect(page.getByTestId('quick-praise-modal')).toBeVisible();
+      await expect(page).toHaveURL(/\/dashboard/);
 
-    await expect(page.getByTestId('quick-praise-modal')).toHaveCount(0);
-    await expect(page).toHaveURL(/\/dashboard/);
-    await expect(page.getByTestId('praise-toast')).toContainText("Praise sent to Aarav");
+      // Toggle to Student, search Aarav, select chip, confirm default visibility is Direct + Parent
+      await page.getByTestId('praise-type-student').click();
+      await expect(page.getByTestId('praise-visibility-helper')).toContainText('linked parent');
+      await page.getByTestId('praise-recipient-search').fill('Aarav');
+      await expect(page.getByTestId('praise-recipient-options')).toContainText('Aarav');
+      await page.getByTestId('praise-recipient-options').locator('button').first().click();
+      await expect(page.getByTestId('praise-selected-recipient')).toBeVisible();
+      await page.getByTestId('praise-chip-academic-excellence').click();
+      await page.getByTestId('praise-send-btn').click();
 
-    // Verify contextual pre-filled modal inside /staff drawer
-    await page.goto('/staff');
-    await page.getByTestId('staff-row-GSAT01').click();
-    await expect(page.getByTestId('staff-detail-drawer')).toBeVisible();
-    await page.getByTestId('staff-open-praise-btn').click();
-    await expect(page.getByTestId('quick-praise-modal')).toBeVisible();
-    await expect(page.getByTestId('praise-selected-recipient')).toContainText('Priya Deshmukh');
-    await page.getByTestId('praise-chip-punctuality').click();
-    await page.getByTestId('praise-send-btn').click();
-    await expect(page.getByTestId('staff-praise-success')).toContainText('Praise sent to Priya Deshmukh');
+      await expect(page.getByTestId('quick-praise-modal')).toHaveCount(0);
+      await expect(page).toHaveURL(/\/dashboard/);
+      await expect(page.getByTestId('praise-toast')).toContainText('Praise sent to Aarav');
+
+      // Verify contextual pre-filled modal inside /staff drawer
+      await page.goto('/staff');
+      await page.getByTestId('staff-row-GSAT01').click();
+      await expect(page.getByTestId('staff-detail-drawer')).toBeVisible();
+      await page.getByTestId('staff-open-praise-btn').click();
+      await expect(page.getByTestId('quick-praise-modal')).toBeVisible();
+      await expect(page.getByTestId('praise-selected-recipient')).toContainText('Priya Deshmukh');
+      await expect(page.getByTestId('praise-visibility-helper')).toContainText('teachers, and staff');
+      await page.getByTestId('praise-chip-punctuality').click();
+      await page.getByTestId('praise-send-btn').click();
+      await expect(page.getByTestId('staff-praise-success')).toContainText('Praise sent to Priya Deshmukh');
+    } finally {
+      // Remove synthetic praise records created by this test so seeded praises stay uncrowded
+      const afterList = (await (await ownerCtx.get('/api/praises')).json()).praises as Array<{ id: string }>;
+      for (const p of afterList) {
+        if (!beforeIds.has(p.id)) {
+          await ownerCtx.delete(`/api/praises/${p.id}`);
+        }
+      }
+      await ownerCtx.dispose();
+    }
   });
 
   test('23. Edit Notice (PATCH /api/notices/[id]): modal pre-fill, Edited badge, RBAC 403, tenant 404', async ({

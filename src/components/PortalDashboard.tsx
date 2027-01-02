@@ -4,6 +4,10 @@ import React, { useState } from 'react';
 import { LogoutConfirmModal } from '@/components/LogoutConfirmModal';
 import { RaiseRequestPanel } from '@/components/RaiseRequestPanel';
 import {
+  TodayPraiseStrip,
+  type TodayPraiseItem,
+} from '@/components/TodayPraiseStrip';
+import {
   GraduationCap,
   CalendarCheck,
   Award,
@@ -14,7 +18,6 @@ import {
   ChevronUp,
   LogOut,
   Users,
-  Sparkles,
   ShieldAlert,
 } from 'lucide-react';
 
@@ -80,13 +83,7 @@ export interface PortalPayload {
     published_at: string;
     updated_at?: string;
   }>;
-  praises?: Array<{
-    id: string;
-    title: string;
-    message: string;
-    givenByName: string;
-    createdAt: string;
-  }>;
+  praises?: TodayPraiseItem[];
   feeStatus?: {
     enabled: boolean;
     label: string;
@@ -311,34 +308,15 @@ export function PortalDashboard({
           </div>
         )}
 
-        {/* Praise / Appreciation Card */}
-        {data.praises && data.praises.length > 0 && (
-          <div
-            data-testid={isParent ? 'parent-praise-card' : 'student-praise-card'}
-            className="rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50 to-teal-50 p-4 shadow-[0_4px_20px_-4px_rgba(16,185,129,0.14)]"
-          >
-            <div className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-emerald-700">
-              <Sparkles className="h-4 w-4" />
-              Praise &amp; Appreciation from Principal
-            </div>
-            <div className="space-y-2">
-              {data.praises.map((p) => (
-                <div
-                  key={p.id}
-                  className="rounded-xl bg-white/90 p-3 ring-1 ring-emerald-200/70"
-                >
-                  <p className="text-xs font-extrabold text-slate-900">
-                    {p.title}
-                  </p>
-                  <p className="mt-0.5 text-xs text-slate-600">{p.message}</p>
-                  <p className="mt-1 text-[10px] font-semibold text-emerald-700">
-                    — {p.givenByName}
-                  </p>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
+        {/* Single unified praise section (Today's Praise + deduplicated earlier appreciation) */}
+        <TodayPraiseStrip
+          key={data.student.id}
+          role={isParent ? 'PARENT' : 'STUDENT'}
+          studentId={isParent ? data.student.id : undefined}
+          archivePraises={data.praises}
+          archiveTitle="Praise & Appreciation from Principal"
+          sectionTestId={isParent ? 'parent-praise-card' : 'student-praise-card'}
+        />
 
         <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2">
           {/* Attendance Tile */}
