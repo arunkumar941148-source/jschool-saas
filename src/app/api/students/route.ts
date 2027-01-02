@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getTeacherAssignedClassIds, requireAuth } from '@/lib/auth';
+import { requireAuth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
+import { getTodayIstDate } from '@/lib/academicYear';
+import { getTeacherAccessibleClassIds } from '@/lib/teacherAcl';
 
 export async function GET(req: NextRequest) {
   const { user, errorResponse } = await requireAuth([
@@ -17,7 +19,11 @@ export async function GET(req: NextRequest) {
 
   let allowedClassIds: string[] | null = null;
   if (user.role === 'TEACHER') {
-    allowedClassIds = await getTeacherAssignedClassIds(user.schoolId, user.userId);
+    allowedClassIds = await getTeacherAccessibleClassIds(
+      user.schoolId,
+      user.userId,
+      getTodayIstDate()
+    );
     if (classId && !allowedClassIds.includes(classId)) {
       return NextResponse.json(
         { error: 'Forbidden: Class not assigned to teacher.' },

@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { AppShell } from '@/components/AppShell';
 import { StaffAttendanceCard } from '@/components/StaffAttendanceCard';
 import { TodayPraiseStrip } from '@/components/TodayPraiseStrip';
+import { ClassAssignmentsPanel } from '@/components/clerk/ClassAssignmentsPanel';
 import {
   Users,
   FileSpreadsheet,
@@ -225,12 +226,15 @@ export default function ClerkDashboardPage() {
             </p>
           </div>
           <span className="inline-flex w-fit items-center rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600">
-            Student Attendance: View Only &bull; Publish / Settings: Owner Only
+            Student Attendance: Fallback Enabled &bull; Publish / Settings: Owner Only
           </span>
         </div>
 
         {/* Conditional Today's Shoutouts strip (hidden when 0 praises today) */}
         <TodayPraiseStrip role="ADMIN_CLERK" />
+
+        {/* Teacher Lifecycle, Orphan Alerts, Handovers & Subject Mappings */}
+        <ClassAssignmentsPanel />
 
         {/* Quick Action Tiles (Clerk Scope Only) */}
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">

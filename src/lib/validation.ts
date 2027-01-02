@@ -255,3 +255,29 @@ export const sendBackExamSchema = z.object({
     .min(2, 'Please provide a short note for the clerk.')
     .max(1000),
 });
+
+export const permanentClassAssignmentSchema = z.object({
+  classId: z.string().uuid('Valid classId is required'),
+  teacherId: z.string().uuid('Valid teacherId is required'),
+  forceReassign: z.boolean().optional().default(false),
+});
+
+export const actingClassAssignmentSchema = z
+  .object({
+    classId: z.string().uuid('Valid classId is required'),
+    teacherId: z.string().uuid('Valid teacherId is required'),
+    fromDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'fromDate must be YYYY-MM-DD'),
+    toDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'toDate must be YYYY-MM-DD'),
+    replaceExisting: z.boolean().optional().default(false),
+  })
+  .refine((data) => data.toDate >= data.fromDate, {
+    message: 'toDate must be on or after fromDate',
+    path: ['toDate'],
+  });
+
+export const subjectMappingSchema = z.object({
+  teacherId: z.string().uuid('Valid teacherId is required'),
+  classId: z.string().uuid('Valid classId is required'),
+  subjectId: z.string().uuid('Valid subjectId is required'),
+});
+

@@ -2,13 +2,14 @@ import { NextRequest, NextResponse } from 'next/server';
 import JSZip from 'jszip';
 import {
   getParentLinkedStudentIds,
-  getTeacherAssignedClassIds,
   requireAuth,
 } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { calculateExamResult } from '@/lib/calculations';
 import { generateMarksheetPdfBuffer } from '@/lib/pdf';
 import { checkRateLimit, rateLimitExceededResponse } from '@/lib/rateLimit';
+import { getTodayIstDate } from '@/lib/academicYear';
+import { canViewConsolidatedMarksheet } from '@/lib/teacherAcl';
 
 function sanitizeFilename(value: string): string {
   return value.trim().replace(/[^a-zA-Z0-9._-]/g, '_') || 'document';
@@ -183,13 +184,14 @@ export async function GET(req: NextRequest) {
   }
 
   if (user.role === 'TEACHER') {
-    const assignedClasses = await getTeacherAssignedClassIds(
-      user.schoolId,
-      user.userId
+    const allowed = await canViewConsolidatedMarksheet(
+      user,
+      student.class_id,
+      getTodayIstDate()
     );
-    if (!assignedClasses.includes(student.class_id)) {
+    if (!allowed) {
       return NextResponse.json(
-        { error: 'Forbidden: Class not assigned to teacher.' },
+        { error: 'Forbidden: Only the active Class Teacher can export the consolidated marksheet PDF.' },
         { status: 403 }
       );
     }

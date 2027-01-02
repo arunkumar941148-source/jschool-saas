@@ -1,8 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getTeacherAssignedClassIds, requireAuth } from '@/lib/auth';
+import { requireAuth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { marksUpsertSchema } from '@/lib/validation';
 import { redis } from '@/lib/redis';
+import { getTodayIstDate } from '@/lib/academicYear';
+import {
+  canEditSubjectMarks,
+  canViewConsolidatedMarksheet,
+  getTeacherAccessibleClassIds,
+} from '@/lib/teacherAcl';
 
 export async function GET(req: NextRequest) {
   const { user, errorResponse } = await requireAuth([
@@ -36,15 +42,39 @@ export async function GET(req: NextRequest) {
     );
   }
 
+  let canViewAllSubjects = true;
+  let editableSubjectIds: Set<string> | null = null;
+
   if (user.role === 'TEACHER') {
-    const assigned = await getTeacherAssignedClassIds(user.schoolId, user.userId);
-    if (!assigned.includes(classId)) {
+    const todayIst = getTodayIstDate();
+    const [accessible, canConsolidated, myMappings] = await Promise.all([
+      getTeacherAccessibleClassIds(user.schoolId, user.userId, todayIst),
+      canViewConsolidatedMarksheet(user, classId, todayIst),
+      prisma.subjectTeacherMapping.findMany({
+        where: {
+          school_id: user.schoolId,
+          class_id: classId,
+          teacher_id: user.userId,
+        },
+        select: { subject_id: true },
+      }),
+    ]);
+
+    if (!accessible.includes(classId)) {
       return NextResponse.json(
         { error: 'Forbidden: Class not assigned to teacher.' },
         { status: 403 }
       );
     }
+
+    canViewAllSubjects = canConsolidated;
+    editableSubjectIds = new Set(myMappings.map((m) => m.subject_id));
   }
+
+  const subjectFilter =
+    !canViewAllSubjects && editableSubjectIds
+      ? { id: { in: Array.from(editableSubjectIds) } }
+      : {};
 
   const [students, subjects, marks] = await Promise.all([
     prisma.student.findMany({
@@ -59,7 +89,7 @@ export async function GET(req: NextRequest) {
       },
     }),
     prisma.subject.findMany({
-      where: { school_id: user.schoolId, class_id: classId },
+      where: { school_id: user.schoolId, class_id: classId, ...subjectFilter },
       orderBy: { name: 'asc' },
     }),
     prisma.mark.findMany({
@@ -67,6 +97,9 @@ export async function GET(req: NextRequest) {
         school_id: user.schoolId,
         exam_id: examId,
         student: { class_id: classId },
+        ...(!canViewAllSubjects && editableSubjectIds
+          ? { subject_id: { in: Array.from(editableSubjectIds) } }
+          : {}),
       },
       select: {
         student_id: true,
@@ -81,8 +114,14 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({
     exam,
     class: cls,
+    canViewConsolidated: canViewAllSubjects,
     students,
-    subjects,
+    subjects: subjects.map((s) => ({
+      ...s,
+      isEditableByMe:
+        user.role !== 'TEACHER' ||
+        (editableSubjectIds ? editableSubjectIds.has(s.id) : false),
+    })),
     marks: marks.map((m) => ({
       ...m,
       marks_obtained: Number(m.marks_obtained),
@@ -91,7 +130,7 @@ export async function GET(req: NextRequest) {
   });
 }
 
-export async function POST(req: NextRequest) {
+async function handleMarksUpsert(req: NextRequest) {
   const { user, errorResponse } = await requireAuth([
     'SUPER_ADMIN',
     'SCHOOL_OWNER',
@@ -130,7 +169,7 @@ export async function POST(req: NextRequest) {
         school_id: user.schoolId,
         class_id: classId,
       },
-      select: { id: true, teacher_id: true },
+      select: { id: true },
     });
 
     if (subjects.length !== uniqueSubjectIds.length) {
@@ -140,14 +179,15 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    if (user.role === 'TEACHER') {
-      const isHomeroomTeacher = cls.class_teacher_id === user.userId;
-      const unauthorizedSubject = subjects.find((s) =>
-        s.teacher_id ? s.teacher_id !== user.userId : !isHomeroomTeacher
-      );
-      if (unauthorizedSubject) {
+    // Strict marks-entry boundary: every subject MUST pass canEditSubjectMarks
+    for (const subjectId of uniqueSubjectIds) {
+      const allowed = await canEditSubjectMarks(user, classId, subjectId);
+      if (!allowed) {
         return NextResponse.json(
-          { error: 'Forbidden: Subject/class is not assigned to this teacher.' },
+          {
+            error:
+              'Forbidden: You can only edit marks for subjects personally mapped to you.',
+          },
           { status: 403 }
         );
       }
@@ -211,10 +251,18 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ ok: true, count: entries.length });
   } catch (err) {
-    console.error('[Marks POST] error:', err);
+    console.error('[Marks upsert] error:', err);
     return NextResponse.json(
       { error: 'Failed to save marks' },
       { status: 500 }
     );
   }
+}
+
+export async function POST(req: NextRequest) {
+  return handleMarksUpsert(req);
+}
+
+export async function PATCH(req: NextRequest) {
+  return handleMarksUpsert(req);
 }

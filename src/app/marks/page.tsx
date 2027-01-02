@@ -25,6 +25,7 @@ interface SubjectItem {
   id: string;
   name: string;
   max_marks: number;
+  isEditableByMe?: boolean;
 }
 
 interface StudentItem {
@@ -138,6 +139,7 @@ export default function MarksPage() {
 
       for (const st of students) {
         for (const sub of subjects) {
+          if (sub.isEditableByMe === false) continue;
           const raw = grid[`${st.id}::${sub.id}`];
           if (raw !== undefined && raw !== '') {
             const num = Number(raw);
@@ -153,8 +155,10 @@ export default function MarksPage() {
         }
       }
 
+      if (entries.length === 0) return;
+
       const res = await fetch('/api/marks', {
-        method: 'POST',
+        method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ examId, classId, entries }),
       });
@@ -299,9 +303,15 @@ export default function MarksPage() {
                 <th className="px-3.5 py-3.5">Student</th>
                 {subjects.map((sub) => (
                   <th key={sub.id} className="px-3 py-3.5 text-center">
-                    {sub.name}
+                    <span className="inline-flex items-center gap-1">
+                      {sub.isEditableByMe === false && (
+                        <Lock className="h-3 w-3 text-slate-400" />
+                      )}
+                      {sub.name}
+                    </span>
                     <div className="text-[10px] font-medium text-slate-400">
                       /{sub.max_marks}
+                      {sub.isEditableByMe === false ? ' • Read-Only' : ''}
                     </div>
                   </th>
                 ))}
@@ -337,22 +347,31 @@ export default function MarksPage() {
                         {st.admission_no}
                       </div>
                     </td>
-                    {subjects.map((sub) => (
-                      <td key={sub.id} className="px-2 py-2 text-center">
-                        <input
-                          type="number"
-                          min={0}
-                          max={sub.max_marks}
-                          step="0.5"
-                          value={grid[`${st.id}::${sub.id}`] ?? ''}
-                          onChange={(e) =>
-                            updateCell(st.id, sub.id, e.target.value)
-                          }
-                          data-testid={`mark-input-${st.admission_no}-${sub.name}`}
-                          className="min-h-[40px] w-16 rounded-xl border border-slate-200 px-2 py-1 text-center text-sm font-bold text-slate-900 outline-none transition focus:border-orange-500 focus:ring-2 focus:ring-orange-100"
-                        />
-                      </td>
-                    ))}
+                    {subjects.map((sub) => {
+                      const locked = sub.isEditableByMe === false;
+                      return (
+                        <td key={sub.id} className="px-2 py-2 text-center">
+                          <input
+                            type="number"
+                            min={0}
+                            max={sub.max_marks}
+                            step="0.5"
+                            disabled={locked}
+                            readOnly={locked}
+                            value={grid[`${st.id}::${sub.id}`] ?? ''}
+                            onChange={(e) =>
+                              !locked && updateCell(st.id, sub.id, e.target.value)
+                            }
+                            data-testid={`mark-input-${st.admission_no}-${sub.name}`}
+                            className={`min-h-[40px] w-16 rounded-xl border px-2 py-1 text-center text-sm font-bold outline-none transition ${
+                              locked
+                                ? 'cursor-not-allowed border-slate-200 bg-slate-100 text-slate-500'
+                                : 'border-slate-200 text-slate-900 focus:border-orange-500 focus:ring-2 focus:ring-orange-100'
+                            }`}
+                          />
+                        </td>
+                      );
+                    })}
                     <td className="px-3.5 py-2.5 text-right font-extrabold text-slate-900">
                       {totalObt} / {totalMax}
                     </td>

@@ -3,8 +3,8 @@
 import React, { useEffect, useState, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { AppShell } from '@/components/AppShell';
-import { RaiseRequestPanel } from '@/components/RaiseRequestPanel';
-import { TodayPraiseStrip, type TodayPraiseItem } from '@/components/TodayPraiseStrip';
+import { type TodayPraiseItem } from '@/components/TodayPraiseStrip';
+import { TeacherWorkspaceView } from '@/components/teacher/TeacherWorkspaceView';
 import { Check, X, Clock, Save, ShieldAlert, Lock } from 'lucide-react';
 
 type AttendanceStatus = 'PRESENT' | 'ABSENT' | 'LEAVE';
@@ -127,7 +127,7 @@ function AttendanceContent() {
   }, []);
 
   useEffect(() => {
-    if (!classId || !date) return;
+    if (!classId || !date || !user || user.role === 'TEACHER') return;
     let cancelled = false;
     fetch(`/api/attendance?classId=${classId}&date=${date}`)
       .then((r) => r.json())
@@ -146,7 +146,7 @@ function AttendanceContent() {
     return () => {
       cancelled = true;
     };
-  }, [classId, date]);
+  }, [classId, date, user]);
 
   function toggleStudent(studentId: string) {
     setStudents((prev) =>
@@ -190,12 +190,26 @@ function AttendanceContent() {
     }
   }
 
-  const isViewOnly = user?.role === 'ADMIN_CLERK' || teacherSuspended;
+  const isViewOnly = teacherSuspended;
   const eligible = students.filter((s) => !s.isRusticated);
   const rusticatedCount = students.length - eligible.length;
   const presentCount = eligible.filter((s) => s.status === 'PRESENT').length;
   const absentCount = eligible.filter((s) => s.status === 'ABSENT').length;
   const leaveCount = eligible.filter((s) => s.status === 'LEAVE').length;
+
+  if (user?.role === 'TEACHER') {
+    return (
+      <AppShell
+        schoolName={school?.name}
+        schoolCode={school?.code}
+        userName={user?.fullName}
+        userRole={user?.role}
+        userLoginCode={user?.loginCode}
+      >
+        <TeacherWorkspaceView praises={praises} />
+      </AppShell>
+    );
+  }
 
   return (
     <AppShell
@@ -222,31 +236,12 @@ function AttendanceContent() {
         </div>
       )}
 
-      {/* Single unified praise section (Today's Shoutouts + deduplicated earlier appreciation) */}
-      {user?.role === 'TEACHER' && (
-        <div className="mb-4">
-          <TodayPraiseStrip
-            role="TEACHER"
-            archivePraises={praises}
-            archiveTitle="Principal Appreciation"
-            sectionTestId="teacher-praise-card"
-          />
-        </div>
-      )}
-
-      {/* Teacher Raise Request / Complaint Panel */}
-      {user?.role === 'TEACHER' && (
-        <div className="mb-4">
-          <RaiseRequestPanel />
-        </div>
-      )}
-
       {user?.role === 'ADMIN_CLERK' && (
         <div
-          data-testid="attendance-view-only-banner"
+          data-testid="attendance-clerk-fallback-banner"
           className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs font-semibold text-amber-800"
         >
-          View Only: Admin Clerks can inspect attendance status; only Teachers and the School Owner can mark attendance.
+          Fallback Attendance Access: Admin Clerks can mark morning roll call whenever a Class Teacher is absent, suspended, or unassigned.
         </div>
       )}
 
@@ -416,26 +411,24 @@ function AttendanceContent() {
       )}
 
       {/* Sticky Save Bar */}
-      {user?.role !== 'ADMIN_CLERK' && (
-        <div className="fixed bottom-16 left-0 right-0 z-20 border-t border-slate-200/90 bg-white/95 px-4 py-2.5 shadow-[0_-4px_12px_-4px_rgba(15,23,42,0.06)] backdrop-blur-md md:bottom-0">
-          <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
-            <span className="text-xs font-semibold text-slate-600 sm:text-sm">
-              {eligible.length} eligible • {presentCount} Present
-              {rusticatedCount > 0 ? ` • ${rusticatedCount} Locked` : ''}
-            </span>
-            <button
-              type="button"
-              onClick={handleSave}
-              disabled={saving || eligible.length === 0 || teacherSuspended}
-              data-testid="save-attendance-btn"
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-orange-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-orange-700 active:scale-[0.98] disabled:opacity-50"
-            >
-              <Save className="h-4 w-4" />
-              {saving ? 'Saving...' : 'Save Attendance'}
-            </button>
-          </div>
+      <div className="fixed bottom-16 left-0 right-0 z-20 border-t border-slate-200/90 bg-white/95 px-4 py-2.5 shadow-[0_-4px_12px_-4px_rgba(15,23,42,0.06)] backdrop-blur-md md:bottom-0">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
+          <span className="text-xs font-semibold text-slate-600 sm:text-sm">
+            {eligible.length} eligible • {presentCount} Present
+            {rusticatedCount > 0 ? ` • ${rusticatedCount} Locked` : ''}
+          </span>
+          <button
+            type="button"
+            onClick={handleSave}
+            disabled={saving || eligible.length === 0 || teacherSuspended}
+            data-testid="save-attendance-btn"
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-orange-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-orange-700 active:scale-[0.98] disabled:opacity-50"
+          >
+            <Save className="h-4 w-4" />
+            {saving ? 'Saving...' : 'Save Attendance'}
+          </button>
         </div>
-      )}
+      </div>
     </AppShell>
   );
 }

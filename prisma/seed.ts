@@ -147,6 +147,34 @@ async function main() {
     },
   });
 
+  const teacher3 = await prisma.user.upsert({
+    where: { login_code: 'GSAT03' },
+    update: { school_id: gsaSchool.id },
+    create: {
+      school_id: gsaSchool.id,
+      login_code: 'GSAT03',
+      full_name: 'Neha Verma',
+      email: 'teacher3@gsa.edu',
+      phone: '9810000005',
+      password_hash: staffPasswordHash,
+      role: UserRole.TEACHER,
+    },
+  });
+
+  const teacher4 = await prisma.user.upsert({
+    where: { login_code: 'GSAT04' },
+    update: { school_id: gsaSchool.id },
+    create: {
+      school_id: gsaSchool.id,
+      login_code: 'GSAT04',
+      full_name: 'Rohan Joshi',
+      email: 'teacher4@gsa.edu',
+      phone: '9810000006',
+      password_hash: staffPasswordHash,
+      role: UserRole.TEACHER,
+    },
+  });
+
   // 3. Parent & Student demo accounts (GSAP01 linked to 2 siblings, GSAS01 linked to 1st)
   const demoParent = await prisma.user.upsert({
     where: { login_code: 'GSAP01' },
@@ -176,11 +204,13 @@ async function main() {
     },
   });
 
-  // 4. Classes: Class 6-A, Class 7-A, Class 8-A
+  // 4. Classes: Class 6-A (GSAT01), Class 7-A (GSAT02), Class 8-A (GSAT03)
+  // Enforces max 1 active permanent Class Teacher seat per teacher.
+  // GSAT04 is intentionally a Subject Teacher Only (no homeroom seat).
   const classConfigs = [
     { name: 'Class 6', section: 'A', teacherId: teacher1.id, prefix: '6A' },
     { name: 'Class 7', section: 'A', teacherId: teacher2.id, prefix: '7A' },
-    { name: 'Class 8', section: 'A', teacherId: teacher1.id, prefix: '8A' },
+    { name: 'Class 8', section: 'A', teacherId: teacher3.id, prefix: '8A' },
   ];
 
   const createdClasses = [];
@@ -201,18 +231,87 @@ async function main() {
         class_teacher_id: cfg.teacherId,
       },
     });
+
+    // Idempotent permanent ClassTeacherAssignment backfill
+    const existingPerm = await prisma.classTeacherAssignment.findFirst({
+      where: {
+        school_id: gsaSchool.id,
+        class_id: cls.id,
+        type: 'PERMANENT',
+        is_active: true,
+      },
+    });
+    if (!existingPerm) {
+      // Ensure target teacher doesn't hold another active permanent seat before inserting
+      await prisma.classTeacherAssignment.updateMany({
+        where: {
+          school_id: gsaSchool.id,
+          teacher_id: cfg.teacherId,
+          type: 'PERMANENT',
+          is_active: true,
+        },
+        data: { is_active: false },
+      });
+      await prisma.classTeacherAssignment.create({
+        data: {
+          school_id: gsaSchool.id,
+          class_id: cls.id,
+          teacher_id: cfg.teacherId,
+          type: 'PERMANENT',
+          is_active: true,
+          assigned_by: owner.id,
+        },
+      });
+    } else if (existingPerm.teacher_id !== cfg.teacherId) {
+      await prisma.classTeacherAssignment.updateMany({
+        where: {
+          school_id: gsaSchool.id,
+          OR: [{ class_id: cls.id }, { teacher_id: cfg.teacherId }],
+          type: 'PERMANENT',
+          is_active: true,
+        },
+        data: { is_active: false },
+      });
+      await prisma.classTeacherAssignment.create({
+        data: {
+          school_id: gsaSchool.id,
+          class_id: cls.id,
+          teacher_id: cfg.teacherId,
+          type: 'PERMANENT',
+          is_active: true,
+          assigned_by: owner.id,
+        },
+      });
+    }
+
     createdClasses.push({ cls, prefix: cfg.prefix, teacherId: cfg.teacherId });
   }
+
+  // Subject specialist ownership matrix:
+  // - Mathematics: GSAT01 (Priya) across 6-A, 7-A, 8-A
+  // - Science: GSAT02 (Vikram) across 6-A, 7-A, 8-A
+  // - English: GSAT03 (Neha) across 6-A, 7-A, 8-A
+  // - Social Studies: GSAT04 (Rohan - subject-only) across 6-A, 7-A, 8-A
+  // - Hindi: GSAT03 in 7-A & 8-A, GSAT04 in 6-A
+  const getSubjectTeacherId = (classPrefix: string, subjectName: string): string => {
+    if (subjectName === 'Mathematics') return teacher1.id;
+    if (subjectName === 'Science') return teacher2.id;
+    if (subjectName === 'English') return teacher3.id;
+    if (subjectName === 'Social Studies') return teacher4.id;
+    if (subjectName === 'Hindi') return classPrefix === '6A' ? teacher4.id : teacher3.id;
+    return teacher1.id;
+  };
 
   // 5. Subjects (5 per class) & Students (30 per class = 90 total)
   const allStudents: Array<{ id: string; classId: string; index: number; admissionNo: string }> = [];
   const classSubjectsMap = new Map<string, Array<{ id: string; name: string; maxMarks: number }>>();
 
   for (let cIdx = 0; cIdx < createdClasses.length; cIdx++) {
-    const { cls, prefix, teacherId } = createdClasses[cIdx];
+    const { cls, prefix } = createdClasses[cIdx];
     const subjectsForClass: Array<{ id: string; name: string; maxMarks: number }> = [];
 
     for (const subName of SUBJECT_NAMES) {
+      const assignedTeacherId = getSubjectTeacherId(prefix, subName);
       const subject = await prisma.subject.upsert({
         where: {
           school_id_class_id_name: {
@@ -221,13 +320,31 @@ async function main() {
             name: subName,
           },
         },
-        update: { teacher_id: teacherId },
+        update: { teacher_id: assignedTeacherId },
         create: {
           school_id: gsaSchool.id,
           class_id: cls.id,
-          teacher_id: teacherId,
+          teacher_id: assignedTeacherId,
           name: subName,
           max_marks: 100,
+        },
+      });
+      await prisma.subjectTeacherMapping.upsert({
+        where: {
+          school_id_class_id_subject_id_teacher_id: {
+            school_id: gsaSchool.id,
+            class_id: cls.id,
+            subject_id: subject.id,
+            teacher_id: assignedTeacherId,
+          },
+        },
+        update: {},
+        create: {
+          school_id: gsaSchool.id,
+          class_id: cls.id,
+          subject_id: subject.id,
+          teacher_id: assignedTeacherId,
+          assigned_by: owner.id,
         },
       });
       subjectsForClass.push({ id: subject.id, name: subject.name, maxMarks: subject.max_marks });
@@ -299,7 +416,7 @@ async function main() {
   const gsaCounters: Array<{ role: UserRole; last_number: number }> = [
     { role: UserRole.SCHOOL_OWNER, last_number: 1 },
     { role: UserRole.ADMIN_CLERK, last_number: 1 },
-    { role: UserRole.TEACHER, last_number: 2 },
+    { role: UserRole.TEACHER, last_number: 4 },
     { role: UserRole.PARENT, last_number: 1 },
     { role: UserRole.STUDENT, last_number: 1 },
   ];
