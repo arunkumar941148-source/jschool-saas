@@ -1,11 +1,19 @@
 'use client';
 
 import React, { useEffect, useState, Suspense } from 'react';
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { AppShell } from '@/components/AppShell';
-import { RaiseRequestPanel } from '@/components/RaiseRequestPanel';
-import { TodayPraiseStrip, type TodayPraiseItem } from '@/components/TodayPraiseStrip';
-import { Check, X, Clock, Save, ShieldAlert, Lock } from 'lucide-react';
+import {
+  Check,
+  X,
+  Clock,
+  Save,
+  ShieldAlert,
+  Lock,
+  ArrowLeft,
+  BookOpen,
+} from 'lucide-react';
 
 type AttendanceStatus = 'PRESENT' | 'ABSENT' | 'LEAVE';
 
@@ -13,6 +21,9 @@ interface ClassItem {
   id: string;
   name: string;
   section: string;
+  isHomeroom?: boolean;
+  isActing?: boolean;
+  actingUntil?: string | null;
 }
 
 interface AttendanceStudent {
@@ -27,8 +38,9 @@ interface AttendanceStudent {
   rusticationReason?: string | null;
 }
 
-function todayIsoDate(): string {
-  return new Date().toISOString().slice(0, 10);
+function todayIstIsoDate(): string {
+  const ist = new Date(Date.now() + 5.5 * 60 * 60 * 1000);
+  return ist.toISOString().slice(0, 10);
 }
 
 const NEXT_STATUS: Record<AttendanceStatus, AttendanceStatus> = {
@@ -76,13 +88,15 @@ function AttendanceContent() {
   } | null>(null);
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [classId, setClassId] = useState('');
-  const [date, setDate] = useState(todayIsoDate());
+  const [date, setDate] = useState(todayIstIsoDate());
   const [students, setStudents] = useState<AttendanceStudent[]>([]);
+  const [loadingInit, setLoadingInit] = useState(true);
   const [loadingStudents, setLoadingStudents] = useState(true);
   const [isMarked, setIsMarked] = useState(false);
+  const [isActing, setIsActing] = useState(false);
+  const [actingUntil, setActingUntil] = useState<string | null>(null);
   const [teacherSuspended, setTeacherSuspended] = useState(false);
   const [teacherSuspensionReason, setTeacherSuspensionReason] = useState<string | null>(null);
-  const [praises, setPraises] = useState<TodayPraiseItem[]>([]);
   const [saving, setSaving] = useState(false);
   const [savedBanner, setSavedBanner] = useState<string | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
@@ -96,7 +110,6 @@ function AttendanceContent() {
       }
       const me = await meRes.json();
       if (me.user.role === 'PARENT' || me.user.role === 'STUDENT') {
-        // Full replace clears unauthorized route state in Next.js 16 cacheComponents
         window.location.replace(me.homeRoute || '/login');
         return;
       }
@@ -104,15 +117,13 @@ function AttendanceContent() {
       const cls = await clsRes.json();
       setSchool(me.school);
       setUser(me.user);
-      const list: ClassItem[] = cls.classes || [];
+      const rawList: ClassItem[] = cls.classes || [];
+      // Teachers only take attendance for classes where they are active Class Teacher (permanent or acting)
+      const list =
+        me.user.role === 'TEACHER'
+          ? rawList.filter((c) => Boolean(c.isHomeroom))
+          : rawList;
       setClasses(list);
-      if (me.user.role === 'TEACHER') {
-        const praiseRes = await fetch('/api/praises');
-        if (praiseRes.ok) {
-          const pData = await praiseRes.json();
-          setPraises(pData.praises || []);
-        }
-      }
       const paramClass = searchParams.get('classId');
       if (paramClass && list.some((c) => c.id === paramClass)) {
         setClassId(paramClass);
@@ -121,6 +132,7 @@ function AttendanceContent() {
       } else {
         setLoadingStudents(false);
       }
+      setLoadingInit(false);
     }
     void init();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -130,13 +142,20 @@ function AttendanceContent() {
     if (!classId || !date) return;
     let cancelled = false;
     fetch(`/api/attendance?classId=${classId}&date=${date}`)
-      .then((r) => r.json())
+      .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (cancelled) return;
         setSavedBanner(null);
         setErrorBanner(null);
+        if (!data) {
+          setStudents([]);
+          setIsMarked(false);
+          return;
+        }
         setStudents(data.students || []);
         setIsMarked(Boolean(data.isMarked));
+        setIsActing(Boolean(data.isActing));
+        setActingUntil(data.actingUntil ?? null);
         setTeacherSuspended(Boolean(data.teacherSuspended));
         setTeacherSuspensionReason(data.teacherSuspensionReason ?? null);
       })
@@ -190,12 +209,54 @@ function AttendanceContent() {
     }
   }
 
-  const isViewOnly = user?.role === 'ADMIN_CLERK' || teacherSuspended;
   const eligible = students.filter((s) => !s.isRusticated);
   const rusticatedCount = students.length - eligible.length;
   const presentCount = eligible.filter((s) => s.status === 'PRESENT').length;
   const absentCount = eligible.filter((s) => s.status === 'ABSENT').length;
   const leaveCount = eligible.filter((s) => s.status === 'LEAVE').length;
+
+  // Subject Teacher Only empty state
+  if (!loadingInit && user?.role === 'TEACHER' && classes.length === 0) {
+    return (
+      <AppShell
+        schoolName={school?.name}
+        schoolCode={school?.code}
+        userName={user?.fullName}
+        userRole={user?.role}
+        userLoginCode={user?.loginCode}
+      >
+        <div
+          data-testid="subject-only-attendance-state"
+          className="mx-auto mt-6 max-w-lg rounded-2xl border border-slate-200/80 bg-white p-8 text-center shadow-xs"
+        >
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-600">
+            <BookOpen className="h-6 w-6" />
+          </div>
+          <h1 className="mt-4 text-lg font-extrabold text-slate-900">
+            Attendance Not Assigned
+          </h1>
+          <p className="mt-1.5 text-sm text-slate-500">
+            You are currently mapped as a Subject Teacher only. Morning attendance is taken by each class&apos;s active Homeroom or Acting Class Teacher.
+          </p>
+          <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+            <Link
+              href="/teacher"
+              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              Back to Home
+            </Link>
+            <Link
+              href="/sections"
+              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-orange-600 px-4 py-2 text-xs font-bold text-white hover:bg-orange-700"
+            >
+              View Mapped Sections
+            </Link>
+          </div>
+        </div>
+      </AppShell>
+    );
+  }
 
   return (
     <AppShell
@@ -222,65 +283,79 @@ function AttendanceContent() {
         </div>
       )}
 
-      {/* Single unified praise section (Today's Shoutouts + deduplicated earlier appreciation) */}
-      {user?.role === 'TEACHER' && (
-        <div className="mb-4">
-          <TodayPraiseStrip
-            role="TEACHER"
-            archivePraises={praises}
-            archiveTitle="Principal Appreciation"
-            sectionTestId="teacher-praise-card"
-          />
-        </div>
-      )}
-
-      {/* Teacher Raise Request / Complaint Panel */}
-      {user?.role === 'TEACHER' && (
-        <div className="mb-4">
-          <RaiseRequestPanel />
-        </div>
-      )}
-
       {user?.role === 'ADMIN_CLERK' && (
         <div
-          data-testid="attendance-view-only-banner"
+          data-testid="attendance-clerk-fallback-banner"
           className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs font-semibold text-amber-800"
         >
-          View Only: Admin Clerks can inspect attendance status; only Teachers and the School Owner can mark attendance.
+          Fallback Attendance Access: Admin Clerks can mark morning roll call whenever a Class Teacher is absent, suspended, or unassigned.
         </div>
       )}
 
       <div className="mb-4 flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <div>
-          <h1 className="text-xl font-extrabold tracking-tight text-slate-900">
-            Fast Daily Attendance
-          </h1>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-xl font-extrabold tracking-tight text-slate-900">
+              Morning Attendance
+            </h1>
+            {isActing && (
+              <span
+                data-testid="acting-cover-pill"
+                className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-800"
+              >
+                <Clock className="h-3 w-3" />
+                Acting Cover{actingUntil ? ` • Until ${actingUntil}` : ''}
+              </span>
+            )}
+          </div>
           <p className="text-sm text-slate-500">
-            All eligible students default to Present. Rusticated students are locked automatically.
+            All eligible students default to Present. Tap to cycle Absent or Leave. Rusticated students are locked automatically.
           </p>
         </div>
 
-        <div className="grid grid-cols-1 gap-2 min-[400px]:grid-cols-2 sm:flex sm:flex-wrap">
-          <select
-            value={classId}
-            onChange={(e) => setClassId(e.target.value)}
-            data-testid="attendance-class-select"
-            className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-semibold text-slate-800 shadow-xs outline-none transition focus:border-orange-500 focus:ring-2 focus:ring-orange-100 sm:w-auto"
-          >
-            {classes.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name} - {c.section}
-              </option>
-            ))}
-          </select>
+        <div className="flex flex-wrap items-center gap-2">
+          {user?.role === 'TEACHER' && classes.length <= 1 ? (
+            <span
+              data-testid="attendance-class-locked"
+              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-100 px-3.5 py-2 text-sm font-bold text-slate-800"
+            >
+              <Lock className="h-3.5 w-3.5 text-slate-500" />
+              {classes[0] ? `${classes[0].name} - ${classes[0].section}` : 'Class'}
+            </span>
+          ) : (
+            <select
+              value={classId}
+              onChange={(e) => setClassId(e.target.value)}
+              data-testid="attendance-class-select"
+              className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-semibold text-slate-800 shadow-xs outline-none transition focus:border-orange-500 focus:ring-2 focus:ring-orange-100 sm:w-auto"
+            >
+              {classes.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name} - {c.section}
+                  {c.isActing ? ' (Acting)' : ''}
+                </option>
+              ))}
+            </select>
+          )}
 
-          <input
-            type="date"
-            value={date}
-            onChange={(e) => setDate(e.target.value)}
-            data-testid="attendance-date-input"
-            className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-semibold text-slate-800 shadow-xs outline-none transition focus:border-orange-500 focus:ring-2 focus:ring-orange-100 sm:w-auto"
-          />
+          {user?.role === 'TEACHER' ? (
+            <span
+              data-testid="attendance-date-locked"
+              title="Teachers can only mark today's attendance"
+              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-orange-200 bg-orange-50 px-3.5 py-2 text-sm font-bold text-orange-800"
+            >
+              <Clock className="h-3.5 w-3.5 text-orange-600" />
+              Today: {date}
+            </span>
+          ) : (
+            <input
+              type="date"
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+              data-testid="attendance-date-input"
+              className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-semibold text-slate-800 shadow-xs outline-none transition focus:border-orange-500 focus:ring-2 focus:ring-orange-100 sm:w-auto"
+            />
+          )}
         </div>
       </div>
 
@@ -355,8 +430,8 @@ function AttendanceContent() {
               <button
                 key={st.id}
                 type="button"
-                disabled={isViewOnly || locked}
-                onClick={() => !isViewOnly && !locked && toggleStudent(st.id)}
+                disabled={teacherSuspended || locked}
+                onClick={() => !teacherSuspended && !locked && toggleStudent(st.id)}
                 data-testid={`attendance-toggle-${st.admission_no}`}
                 className={`flex min-h-[64px] items-center justify-between gap-2 rounded-2xl border p-3.5 text-left shadow-xs transition active:scale-[0.98] disabled:cursor-not-allowed ${
                   locked
@@ -416,26 +491,24 @@ function AttendanceContent() {
       )}
 
       {/* Sticky Save Bar */}
-      {user?.role !== 'ADMIN_CLERK' && (
-        <div className="fixed bottom-16 left-0 right-0 z-20 border-t border-slate-200/90 bg-white/95 px-4 py-2.5 shadow-[0_-4px_12px_-4px_rgba(15,23,42,0.06)] backdrop-blur-md md:bottom-0">
-          <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
-            <span className="text-xs font-semibold text-slate-600 sm:text-sm">
-              {eligible.length} eligible • {presentCount} Present
-              {rusticatedCount > 0 ? ` • ${rusticatedCount} Locked` : ''}
-            </span>
-            <button
-              type="button"
-              onClick={handleSave}
-              disabled={saving || eligible.length === 0 || teacherSuspended}
-              data-testid="save-attendance-btn"
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-orange-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-orange-700 active:scale-[0.98] disabled:opacity-50"
-            >
-              <Save className="h-4 w-4" />
-              {saving ? 'Saving...' : 'Save Attendance'}
-            </button>
-          </div>
+      <div className="fixed bottom-16 left-0 right-0 z-20 border-t border-slate-200/90 bg-white/95 px-4 py-2.5 shadow-[0_-4px_12px_-4px_rgba(15,23,42,0.06)] backdrop-blur-md md:bottom-0">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
+          <span className="text-xs font-semibold text-slate-600 sm:text-sm">
+            {eligible.length} eligible • {presentCount} Present
+            {rusticatedCount > 0 ? ` • ${rusticatedCount} Locked` : ''}
+          </span>
+          <button
+            type="button"
+            onClick={handleSave}
+            disabled={saving || eligible.length === 0 || teacherSuspended}
+            data-testid="save-attendance-btn"
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-orange-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-orange-700 active:scale-[0.98] disabled:opacity-50"
+          >
+            <Save className="h-4 w-4" />
+            {saving ? 'Saving...' : 'Save Attendance'}
+          </button>
         </div>
-      )}
+      </div>
     </AppShell>
   );
 }

@@ -1,15 +1,19 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import React, { Suspense, useEffect, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { AppShell } from '@/components/AppShell';
 import { Student360Drawer } from '@/components/Student360Drawer';
+import { QuickPraiseModal } from '@/components/QuickPraiseModal';
 import {
   Upload,
   Download,
   Search,
   CheckCircle2,
   AlertTriangle,
+  Eye,
+  Lock,
+  Sparkles,
 } from 'lucide-react';
 
 interface StudentItem {
@@ -22,6 +26,7 @@ interface StudentItem {
   is_permanently_rusticated?: boolean;
   rusticated_from?: string | null;
   rusticated_to?: string | null;
+  canView360?: boolean;
   class: { id: string; name: string; section: string };
   user?: { id: string; login_code: string; is_active: boolean } | null;
   parent_links?: Array<{
@@ -60,8 +65,10 @@ interface ImportResult {
   }>;
 }
 
-export default function StudentsPage() {
+function StudentsContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const initialClassId = searchParams.get('classId') ?? '';
   const [school, setSchool] = useState<{
     name: string;
     code: string;
@@ -74,21 +81,33 @@ export default function StudentsPage() {
   } | null>(null);
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [students, setStudents] = useState<StudentItem[]>([]);
-  const [selectedClass, setSelectedClass] = useState('');
+  const [selectedClass, setSelectedClass] = useState(initialClassId);
   const [search, setSearch] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
   const [importResult, setImportResult] = useState<ImportResult | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
+  const [praiseTarget, setPraiseTarget] = useState<StudentItem | null>(null);
+  const [praiseToast, setPraiseToast] = useState<string | null>(null);
   const [todayStr, setTodayStr] = useState('');
   const [pendingApprovalsCount, setPendingApprovalsCount] = useState(0);
 
   const canImport = user?.role === 'ADMIN_CLERK';
-  const canOpen360 =
+  const canPraiseStudents =
     user?.role === 'SCHOOL_OWNER' ||
     user?.role === 'SUPER_ADMIN' ||
-    user?.role === 'ADMIN_CLERK';
+    user?.role === 'TEACHER';
+  const canOpen360ForRow = (st: StudentItem) => {
+    if (
+      user?.role === 'SCHOOL_OWNER' ||
+      user?.role === 'SUPER_ADMIN' ||
+      user?.role === 'ADMIN_CLERK'
+    ) {
+      return true;
+    }
+    return user?.role === 'TEACHER' && Boolean(st.canView360);
+  };
 
   async function loadInitial() {
     const [meRes, clsRes] = await Promise.all([
@@ -128,7 +147,7 @@ export default function StudentsPage() {
     async function init() {
       await Promise.resolve();
       if (!cancelled) {
-        await Promise.all([loadInitial(), loadStudents('', '')]);
+        await Promise.all([loadInitial(), loadStudents(initialClassId, '')]);
       }
     }
     void init();
@@ -384,11 +403,13 @@ export default function StudentsPage() {
                 <th className="px-4 py-3.5">Class</th>
                 <th className="px-4 py-3.5">Parent</th>
                 <th className="px-4 py-3.5 text-right">Login Codes</th>
+                <th className="px-4 py-3.5 text-right">Profile</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {students.map((st) => {
                 const parentCode = st.parent_links?.[0]?.parent.login_code;
+                const rowCan360 = canOpen360ForRow(st);
                 const fromStr = st.rusticated_from?.slice(0, 10);
                 const toStr = st.rusticated_to?.slice(0, 10);
                 const isTempRust =
@@ -404,9 +425,9 @@ export default function StudentsPage() {
                   <tr
                     key={st.id}
                     data-testid={`student-row-${st.admission_no}`}
-                    onClick={() => canOpen360 && setSelectedStudentId(st.id)}
+                    onClick={() => rowCan360 && setSelectedStudentId(st.id)}
                     className={`transition hover:bg-slate-50/80 ${
-                      canOpen360 ? 'cursor-pointer hover:bg-orange-50/40' : ''
+                      rowCan360 ? 'cursor-pointer hover:bg-orange-50/40' : ''
                     }`}
                   >
                     <td className="px-4 py-3 font-semibold text-slate-700">
@@ -440,7 +461,7 @@ export default function StudentsPage() {
                         {st.parent_name}
                       </div>
                       <div className="text-xs text-slate-400">
-                        {st.parent_phone}
+                        {rowCan360 ? st.parent_phone : 'Homeroom only'}
                       </div>
                     </td>
                     <td className="px-4 py-3 text-right">
@@ -460,13 +481,50 @@ export default function StudentsPage() {
                         )}
                       </div>
                     </td>
+                    <td className="px-4 py-3 text-right">
+                      <div className="inline-flex items-center justify-end gap-1.5">
+                        {canPraiseStudents && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setPraiseTarget(st);
+                            }}
+                            data-testid={`praise-student-btn-${st.admission_no}`}
+                            className="inline-flex min-h-[34px] items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-700 transition hover:bg-emerald-100"
+                          >
+                            <Sparkles className="h-3.5 w-3.5" />
+                            Praise
+                          </button>
+                        )}
+                        {rowCan360 ? (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelectedStudentId(st.id);
+                            }}
+                            data-testid={`view-360-btn-${st.admission_no}`}
+                            className="inline-flex min-h-[34px] items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1 text-xs font-bold text-slate-800 transition hover:border-orange-300 hover:bg-orange-50 hover:text-orange-700"
+                          >
+                            <Eye className="h-3.5 w-3.5" />
+                            View 360°
+                          </button>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-1 text-[10px] font-semibold text-slate-500">
+                            <Lock className="h-3 w-3" />
+                            Subject Only
+                          </span>
+                        )}
+                      </div>
+                    </td>
                   </tr>
                 );
               })}
               {students.length === 0 && (
                 <tr>
                   <td
-                    colSpan={6}
+                    colSpan={7}
                     className="px-4 py-10 text-center text-sm font-medium text-slate-400"
                   >
                     No students found.
@@ -478,6 +536,16 @@ export default function StudentsPage() {
         </div>
       </div>
 
+      {praiseToast && (
+        <div
+          data-testid="student-praise-toast"
+          className="animate-toast-in fixed right-4 top-20 z-50 flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-semibold text-white shadow-lg"
+        >
+          <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+          {praiseToast}
+        </div>
+      )}
+
       <Student360Drawer
         key={selectedStudentId ?? 'closed'}
         studentId={selectedStudentId}
@@ -486,6 +554,42 @@ export default function StudentsPage() {
         onSelectStudent={(id) => setSelectedStudentId(id)}
         onUpdated={() => void loadStudents(selectedClass, search)}
       />
+
+      {praiseTarget && (
+        <QuickPraiseModal
+          open={Boolean(praiseTarget)}
+          allowedRecipientTypes={user?.role === 'TEACHER' ? ['STUDENT'] : undefined}
+          initialRecipient={{
+            type: 'STUDENT',
+            id: praiseTarget.id,
+            name: praiseTarget.full_name,
+            subtitle: `${praiseTarget.class.name}-${praiseTarget.class.section} · Roll ${String(
+              praiseTarget.roll_no
+            ).padStart(2, '0')}`,
+          }}
+          onClose={() => setPraiseTarget(null)}
+          onSent={(name) => {
+            setPraiseToast(`Praise sent to ${name}!`);
+            setTimeout(() => setPraiseToast(null), 3200);
+          }}
+        />
+      )}
     </AppShell>
+  );
+}
+
+export default function StudentsPage() {
+  return (
+    <Suspense
+      fallback={
+        <AppShell>
+          <div className="p-8 text-center text-sm text-slate-500">
+            Loading students...
+          </div>
+        </AppShell>
+      }
+    >
+      <StudentsContent />
+    </Suspense>
   );
 }

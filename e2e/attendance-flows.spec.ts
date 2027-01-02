@@ -81,7 +81,8 @@ test.describe('Attendance Flows Across All User Profiles', () => {
     await page.getByTestId('login-code-input').fill('GSAT01');
     await page.getByTestId('login-password-input').fill('Demo@1234');
     await page.getByTestId('login-submit').click();
-    await expect(page).toHaveURL(/\/attendance/);
+    await expect(page).toHaveURL(/\/teacher/);
+    await page.goto('/attendance');
 
     await cycleToggleTo(page.getByTestId('attendance-toggle-GSA-6A-001'), 'LEAVE');
     await page.getByTestId('save-attendance-btn').click();
@@ -122,7 +123,7 @@ test.describe('Attendance Flows Across All User Profiles', () => {
     await teacherCtx.dispose();
   });
 
-  test('A2. ADMIN_CLERK is strictly View Only on student /attendance UI and API', async ({
+  test('A2. ADMIN_CLERK retains fallback attendance-marking permission on /attendance UI and API', async ({
     page,
     playwright,
   }) => {
@@ -138,25 +139,25 @@ test.describe('Attendance Flows Across All User Profiles', () => {
     await expect(page).toHaveURL(/\/clerk/);
 
     await page.goto('/attendance');
-    await expect(page.getByTestId('attendance-view-only-banner')).toBeVisible();
-    await expect(page.getByTestId('attendance-toggle-GSA-6A-001')).toBeDisabled();
-    await expect(page.getByTestId('save-attendance-btn')).toHaveCount(0);
+    await expect(page.getByTestId('attendance-clerk-fallback-banner')).toBeVisible();
+    await expect(page.getByTestId('attendance-toggle-GSA-6A-001')).toBeEnabled();
+    await expect(page.getByTestId('save-attendance-btn')).toBeEnabled();
 
-    // Direct POST returns 403
+    // Direct POST succeeds under fallback attendance rule
     const students = (await (await ownerCtx.get('/api/students')).json()).students as Array<{
       id: string;
       admission_no: string;
       class_id: string;
     }>;
     const aarav = students.find((s) => s.admission_no === 'GSA-6A-001')!;
-    const blocked = await clerkCtx.post('/api/attendance', {
+    const allowed = await clerkCtx.post('/api/attendance', {
       data: {
         classId: aarav.class_id,
         date: todayIso(),
-        entries: [{ studentId: aarav.id, status: 'ABSENT' }],
+        entries: [{ studentId: aarav.id, status: 'PRESENT' }],
       },
     });
-    expect(blocked.status()).toBe(403);
+    expect(allowed.status()).toBe(200);
 
     await clerkCtx.dispose();
     await ownerCtx.dispose();
@@ -227,16 +228,16 @@ test.describe('Attendance Flows Across All User Profiles', () => {
       login_code: string;
     }>;
     const gsat02 = staff.find((s) => s.login_code === 'GSAT02')!;
-    const suspendedDate = '2027-02-15';
-    const outsideDate = '2027-02-16';
+    const todayIst = new Date(Date.now() + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const tomorrowIst = new Date(Date.now() + 5.5 * 60 * 60 * 1000 + 86400000).toISOString().slice(0, 10);
 
     expect(
       (
         await ownerCtx.patch(`/api/staff/${gsat02.id}/discipline`, {
           data: {
             mode: 'SUSPEND',
-            from: suspendedDate,
-            to: suspendedDate,
+            from: todayIst,
+            to: todayIst,
             reason: 'Scheduled review day',
           },
         })
@@ -248,22 +249,47 @@ test.describe('Attendance Flows Across All User Profiles', () => {
       await page.getByTestId('login-code-input').fill('GSAT02');
       await page.getByTestId('login-password-input').fill('Demo@1234');
       await page.getByTestId('login-submit').click();
-      await expect(page).toHaveURL(/\/attendance/);
-      await expect(page.getByTestId('attendance-toggle-GSA-7A-001')).toBeVisible();
+      await expect(page).toHaveURL(/\/teacher/);
+      await page.goto('/attendance');
 
-      // Switch to suspended date -> locked banner + disabled save button
-      await page.getByTestId('attendance-date-input').fill(suspendedDate);
-      await expect(page.getByTestId('attendance-date-input')).toHaveValue(suspendedDate);
+      // Date & class are locked for teachers (no editable future/past date picker)
+      await expect(page.getByTestId('attendance-date-locked')).toBeVisible();
+      await expect(page.getByTestId('attendance-class-locked')).toBeVisible();
+      await expect(page.getByTestId('attendance-date-input')).toHaveCount(0);
+
+      // Suspended today -> locked banner + disabled save button
       await expect(page.getByTestId('teacher-suspended-banner')).toBeVisible();
       await expect(page.getByTestId('teacher-suspended-banner')).toContainText(
         'Scheduled review day'
       );
       await expect(page.getByTestId('save-attendance-btn')).toBeDisabled();
 
-      // Switch to day after suspension -> banner gone, save enabled
-      await page.getByTestId('attendance-date-input').fill(outsideDate);
+      // Reinstated -> banner gone, save enabled
+      await ownerCtx.patch(`/api/staff/${gsat02.id}/discipline`, {
+        data: { mode: 'REINSTATE' },
+      });
+      await page.reload();
       await expect(page.getByTestId('teacher-suspended-banner')).toHaveCount(0);
       await expect(page.getByTestId('save-attendance-btn')).toBeEnabled();
+
+      // Teacher cannot POST future attendance date
+      const t2Ctx = await playwright.request.newContext({ baseURL: BASE_URL });
+      await loginApi(t2Ctx, 'GSAT02', 'Demo@1234');
+      const students = (await (await ownerCtx.get('/api/students')).json()).students as Array<{
+        id: string;
+        admission_no: string;
+        class_id: string;
+      }>;
+      const st7A = students.find((s) => s.admission_no === 'GSA-7A-001')!;
+      const futurePost = await t2Ctx.post('/api/attendance', {
+        data: {
+          classId: st7A.class_id,
+          date: tomorrowIst,
+          entries: [{ studentId: st7A.id, status: 'PRESENT' }],
+        },
+      });
+      expect(futurePost.status()).toBe(403);
+      await t2Ctx.dispose();
     } finally {
       // Restore GSAT02 active
       await ownerCtx.patch(`/api/staff/${gsat02.id}/discipline`, {
@@ -299,11 +325,13 @@ test.describe('Attendance Flows Across All User Profiles', () => {
       },
     });
 
+    // Use ADMIN_CLERK (who has the editable date picker for audits/fallback)
     await page.goto('/login');
-    await page.getByTestId('login-code-input').fill('GSAT01');
+    await page.getByTestId('login-code-input').fill('GSAC01');
     await page.getByTestId('login-password-input').fill('Demo@1234');
     await page.getByTestId('login-submit').click();
-    await expect(page).toHaveURL(/\/attendance/);
+    await expect(page).toHaveURL(/\/clerk/);
+    await page.goto('/attendance');
 
     // Today: student is NOT locked
     await page.getByTestId('attendance-date-input').fill(today);
@@ -346,7 +374,7 @@ test.describe('Attendance Flows Across All User Profiles', () => {
       (c: { name: string; section: string }) => c.name === 'Class 6' && c.section === 'A'
     );
     const date = '2027-01-28';
-    await teacherCtx.post('/api/attendance', {
+    const seedRes = await ownerCtx.post('/api/attendance', {
       data: {
         classId: class6A.id,
         date,
@@ -356,6 +384,7 @@ test.describe('Attendance Flows Across All User Profiles', () => {
         ],
       },
     });
+    expect(seedRes.status()).toBe(200);
 
     const d1 = await (await parentCtx.get(`/api/parent/children/${child1.id}/dashboard`)).json();
     const d2 = await (await parentCtx.get(`/api/parent/children/${child2.id}/dashboard`)).json();
@@ -440,7 +469,7 @@ test.describe('Attendance Flows Across All User Profiles', () => {
     await expect(page).toHaveURL(/\/dashboard/);
 
     await page.goto('/staff');
-    await page.getByTestId('staff-row-GSAT01').click();
+    await page.getByTestId('staff-row-GSAT01').locator('button').first().click();
     await expect(page.getByTestId('staff-drawer-attendance')).toContainText('YTD');
 
     // Restore both to PRESENT for clean repeatable runs

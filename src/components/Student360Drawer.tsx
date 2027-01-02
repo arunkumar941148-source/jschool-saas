@@ -104,6 +104,7 @@ export function Student360Drawer({
 
   const canManage =
     userRole === 'SCHOOL_OWNER' || userRole === 'SUPER_ADMIN';
+  const canPraise = canManage || userRole === 'TEACHER';
 
   // Quick Praise modal
   const [praiseModalOpen, setPraiseModalOpen] = useState(false);
@@ -458,7 +459,7 @@ export function Student360Drawer({
                     <Sparkles className="h-3.5 w-3.5" />
                     Praise &amp; Appreciation ({profile.praises.length})
                   </span>
-                  {canManage && (
+                  {canPraise && (
                     <button
                       type="button"
                       onClick={() => {
@@ -640,6 +641,7 @@ export function Student360Drawer({
       {praiseModalOpen && profile && (
         <QuickPraiseModal
           open={praiseModalOpen}
+          allowedRecipientTypes={userRole === 'TEACHER' ? ['STUDENT'] : undefined}
           initialRecipient={{
             type: 'STUDENT',
             id: profile.student.id,

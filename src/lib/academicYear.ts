@@ -28,3 +28,34 @@ export function getTodayUtcDate(): Date {
 export function isValidIsoDate(dateStr: string): boolean {
   return /^\d{4}-\d{2}-\d{2}$/.test(dateStr);
 }
+
+const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+
+/**
+ * Returns the calendar date (YYYY-MM-DD) in Asia/Kolkata (UTC+05:30).
+ */
+export function getTodayIstIsoDate(now: Date = new Date()): string {
+  const ist = new Date(now.getTime() + IST_OFFSET_MS);
+  const y = ist.getUTCFullYear();
+  const m = String(ist.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(ist.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+/**
+ * Returns a UTC-midnight Date representing today's calendar date in Asia/Kolkata,
+ * safe for comparing against PostgreSQL `@db.Date` columns.
+ */
+export function getTodayIstDate(now: Date = new Date()): Date {
+  return new Date(`${getTodayIstIsoDate(now)}T00:00:00.000Z`);
+}
+
+export function parseUtcDateOnly(dateStr: string): Date {
+  return new Date(`${dateStr}T00:00:00.000Z`);
+}
+
+export function formatIsoDate(date: Date | null | undefined): string | null {
+  if (!date) return null;
+  return date.toISOString().slice(0, 10);
+}
+

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getTeacherAssignedClassIds, requireAuth } from '@/lib/auth';
+import { requireAuth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { attendanceUpsertSchema } from '@/lib/validation';
 import { redis } from '@/lib/redis';
@@ -7,6 +7,7 @@ import {
   isStudentRusticatedOnDate,
   isUserSuspendedOnDate,
 } from '@/lib/discipline';
+import { canMarkAttendance, getActiveClassTeacherForClass } from '@/lib/teacherAcl';
 
 export async function GET(req: NextRequest) {
   const { user, errorResponse } = await requireAuth([
@@ -35,19 +36,68 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: 'Class not found' }, { status: 404 });
   }
 
+  const targetDate = new Date(`${dateStr}T00:00:00.000Z`);
+
+  let teacherSuspended = false;
+  let teacherSuspensionReason: string | null = null;
+  let isActing = false;
+  let actingUntil: string | null = null;
+
   if (user.role === 'TEACHER') {
-    const assigned = await getTeacherAssignedClassIds(user.schoolId, user.userId);
-    if (!assigned.includes(classId)) {
-      return NextResponse.json(
-        { error: 'Forbidden: Class not assigned to teacher.' },
-        { status: 403 }
+    const dbUser = await prisma.user.findUnique({
+      where: { id: user.userId },
+      select: {
+        is_active: true,
+        is_permanently_dismissed: true,
+        suspended_from: true,
+        suspended_to: true,
+        suspension_reason: true,
+      },
+    });
+    teacherSuspended = dbUser !== null && isUserSuspendedOnDate(dbUser, targetDate);
+    teacherSuspensionReason = teacherSuspended
+      ? dbUser?.suspension_reason ?? 'Suspended by Principal'
+      : null;
+
+    if (!teacherSuspended) {
+      const allowed = await canMarkAttendance(user, classId, targetDate);
+      if (!allowed) {
+        return NextResponse.json(
+          { error: 'Forbidden: Class not assigned to teacher as active Class Teacher.' },
+          { status: 403 }
+        );
+      }
+      const effective = await getActiveClassTeacherForClass(
+        user.schoolId,
+        classId,
+        targetDate
       );
+      if (effective?.teacherId === user.userId && effective.isActing) {
+        isActing = true;
+        actingUntil = effective.toDate;
+      }
+    } else {
+      // Allow suspended teacher who owns the permanent seat to see the locked banner
+      const ownsPermanent = await prisma.classTeacherAssignment.findFirst({
+        where: {
+          school_id: user.schoolId,
+          class_id: classId,
+          teacher_id: user.userId,
+          type: 'PERMANENT',
+          is_active: true,
+        },
+        select: { id: true },
+      });
+      if (!ownsPermanent) {
+        return NextResponse.json(
+          { error: 'Forbidden: Class not assigned to teacher.' },
+          { status: 403 }
+        );
+      }
     }
   }
 
-  const targetDate = new Date(`${dateStr}T00:00:00.000Z`);
-
-  const [students, existing, dbUser] = await Promise.all([
+  const [students, existing] = await Promise.all([
     prisma.student.findMany({
       where: { school_id: user.schoolId, class_id: classId, is_active: true },
       orderBy: { roll_no: 'asc' },
@@ -71,32 +121,18 @@ export async function GET(req: NextRequest) {
       },
       select: { student_id: true, status: true },
     }),
-    user.role === 'TEACHER'
-      ? prisma.user.findUnique({
-          where: { id: user.userId },
-          select: {
-            is_active: true,
-            is_permanently_dismissed: true,
-            suspended_from: true,
-            suspended_to: true,
-            suspension_reason: true,
-          },
-        })
-      : Promise.resolve(null),
   ]);
 
   const statusMap = new Map(existing.map((e) => [e.student_id, e.status]));
-  const teacherSuspended =
-    dbUser !== null && isUserSuspendedOnDate(dbUser, targetDate);
 
   return NextResponse.json({
     class: cls,
     date: dateStr,
     isMarked: existing.length > 0,
+    isActing,
+    actingUntil,
     teacherSuspended,
-    teacherSuspensionReason: teacherSuspended
-      ? dbUser?.suspension_reason ?? 'Suspended by Principal'
-      : null,
+    teacherSuspensionReason,
     students: students.map((s) => ({
       id: s.id,
       roll_no: s.roll_no,
@@ -112,10 +148,11 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  // ADMIN_CLERK is View Only for student attendance
+  // ADMIN_CLERK retains fallback attendance-marking permission (orphan-class rule)
   const { user, errorResponse } = await requireAuth([
     'SUPER_ADMIN',
     'SCHOOL_OWNER',
+    'ADMIN_CLERK',
     'TEACHER',
   ]);
   if (errorResponse) return errorResponse;
@@ -134,6 +171,17 @@ export async function POST(req: NextRequest) {
     const targetDate = new Date(`${date}T00:00:00.000Z`);
 
     if (user.role === 'TEACHER') {
+      const { getTodayIstIsoDate } = await import('@/lib/academicYear');
+      const todayIst = getTodayIstIsoDate();
+      if (date !== todayIst) {
+        return NextResponse.json(
+          {
+            error: `Forbidden: Teachers can only mark attendance for today's date (${todayIst}).`,
+          },
+          { status: 403 }
+        );
+      }
+
       const dbTeacher = await prisma.user.findUnique({
         where: { id: user.userId },
         select: {
@@ -163,14 +211,12 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Class not found' }, { status: 404 });
     }
 
-    if (user.role === 'TEACHER') {
-      const assigned = await getTeacherAssignedClassIds(user.schoolId, user.userId);
-      if (!assigned.includes(classId)) {
-        return NextResponse.json(
-          { error: 'Forbidden: Class not assigned to teacher.' },
-          { status: 403 }
-        );
-      }
+    const allowed = await canMarkAttendance(user, classId, targetDate);
+    if (!allowed) {
+      return NextResponse.json(
+        { error: 'Forbidden: Class not assigned to teacher as active Class Teacher.' },
+        { status: 403 }
+      );
     }
 
     const studentIds = entries.map((e) => e.studentId);

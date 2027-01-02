@@ -109,6 +109,30 @@ export async function PATCH(
     },
   });
 
+  // Spec rule: ownership reverts automatically when the original Class Teacher is reinstated
+  if (mode === 'REINSTATE') {
+    const permanentSeat = await prisma.classTeacherAssignment.findFirst({
+      where: {
+        school_id: user.schoolId,
+        teacher_id: target.id,
+        type: 'PERMANENT',
+        is_active: true,
+      },
+      select: { class_id: true },
+    });
+    if (permanentSeat) {
+      await prisma.classTeacherAssignment.updateMany({
+        where: {
+          school_id: user.schoolId,
+          class_id: permanentSeat.class_id,
+          type: 'TEMPORARY_ACTING',
+          is_active: true,
+        },
+        data: { is_active: false },
+      });
+    }
+  }
+
   await invalidateUserTokenVersionCache(target.id);
 
   return NextResponse.json({ staff: updated });

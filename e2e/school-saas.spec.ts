@@ -16,7 +16,7 @@ test.describe('JSchool SaaS v2.2 E2E Suite', () => {
     const accounts = [
       { code: 'GSAO01', secret: 'Demo@1234', url: /\/dashboard/ },
       { code: 'gsac01', secret: 'Demo@1234', url: /\/clerk/ },
-      { code: 'gsat01', secret: 'Demo@1234', url: /\/attendance/ },
+      { code: 'gsat01', secret: 'Demo@1234', url: /\/teacher/ },
       { code: 'gsap01', secret: '123456', url: /\/parent/ },
       { code: 'gsas01', secret: '123456', url: /\/student/ },
     ];
@@ -54,7 +54,7 @@ test.describe('JSchool SaaS v2.2 E2E Suite', () => {
     expect(blocked.headers()['retry-after']).toBeTruthy();
   });
 
-  test('3. ADMIN_CLERK receives 403 on exam publish, school settings, staff, and attendance POST', async ({
+  test('3. ADMIN_CLERK receives 403 on exam publish, school settings, and staff', async ({
     request,
   }) => {
     const loginRes = await request.post('/api/auth/login', {
@@ -78,6 +78,7 @@ test.describe('JSchool SaaS v2.2 E2E Suite', () => {
     const staffRes = await request.get('/api/staff');
     expect(staffRes.status()).toBe(403);
 
+    // Fallback attendance marking is permitted for ADMIN_CLERK, so nonexistent classId returns 404
     const attRes = await request.post('/api/attendance', {
       data: {
         classId: '11111111-1111-4111-8111-111111111111',
@@ -90,7 +91,7 @@ test.describe('JSchool SaaS v2.2 E2E Suite', () => {
         ],
       },
     });
-    expect(attRes.status()).toBe(403);
+    expect(attRes.status()).toBe(404);
   });
 
   test('4. TEACHER receives 403 on notice creation and bulk/draft PDF export', async ({
@@ -584,7 +585,8 @@ test.describe('JSchool SaaS v2.2 E2E Suite', () => {
     await page.getByTestId('login-code-input').fill('GSAT01');
     await page.getByTestId('login-password-input').fill('Demo@1234');
     await page.getByTestId('login-submit').click();
-    await expect(page).toHaveURL(/\/attendance/);
+    await expect(page).toHaveURL(/\/teacher/);
+    await page.goto('/attendance');
 
     await expect(
       page.getByTestId('attendance-rusticated-badge-GSA-6A-004')
@@ -752,7 +754,7 @@ test.describe('JSchool SaaS v2.2 E2E Suite', () => {
     await page.getByTestId('login-code-input').fill('GSAT01');
     await page.getByTestId('login-password-input').fill('Demo@1234');
     await page.getByTestId('login-submit').click();
-    await expect(page).toHaveURL(/\/attendance/);
+    await expect(page).toHaveURL(/\/teacher/);
     await page.waitForLoadState('networkidle');
     const teacherPraiseCard = page.getByTestId('teacher-praise-card');
     await expect(teacherPraiseCard).toBeVisible();
@@ -913,12 +915,20 @@ test.describe('JSchool SaaS v2.2 E2E Suite', () => {
       expect(
         (
           await ctx.post('/api/praises', {
-            data: {
-              recipientType: 'STUDENT',
-              studentId: stId,
-              title: 'Blocked',
-              message: 'Blocked',
-            },
+            data:
+              ctx === teacherCtx
+                ? {
+                    recipientType: 'TEACHER',
+                    userId: tId,
+                    title: 'Blocked',
+                    message: 'Teachers cannot praise staff',
+                  }
+                : {
+                    recipientType: 'STUDENT',
+                    studentId: stId,
+                    title: 'Blocked',
+                    message: 'Blocked',
+                  },
           })
         ).status()
       ).toBe(403);
@@ -1134,7 +1144,7 @@ test.describe('JSchool SaaS v2.2 E2E Suite', () => {
 
       // Verify contextual pre-filled modal inside /staff drawer
       await page.goto('/staff');
-      await page.getByTestId('staff-row-GSAT01').click();
+      await page.getByTestId('staff-row-GSAT01').locator('button').first().click();
       await expect(page.getByTestId('staff-detail-drawer')).toBeVisible();
       await page.getByTestId('staff-open-praise-btn').click();
       await expect(page.getByTestId('quick-praise-modal')).toBeVisible();
@@ -1652,7 +1662,7 @@ test.describe('JSchool SaaS v2.2 E2E Suite', () => {
     await expect(page).toHaveURL(/\/dashboard/);
 
     await page.goto('/staff');
-    await page.getByTestId('staff-row-GSAT02').click();
+    await page.getByTestId('staff-row-GSAT02').locator('button').first().click();
     await expect(page.getByTestId('staff-detail-drawer')).toBeVisible();
     await page.getByTestId('staff-disc-from').fill(today);
     await page.getByTestId('staff-disc-to').fill(today);
@@ -1666,7 +1676,7 @@ test.describe('JSchool SaaS v2.2 E2E Suite', () => {
     await expect(page.getByTestId('staff-row-GSAT02')).toBeVisible();
 
     // Reinstate to keep seed state clean
-    await page.getByTestId('staff-row-GSAT02').click();
+    await page.getByTestId('staff-row-GSAT02').locator('button').first().click();
     await page.getByTestId('staff-reinstate-btn').click();
     await expect(page.getByTestId('staff-drawer-status')).toContainText('ACTIVE');
 
@@ -1851,7 +1861,8 @@ test.describe('JSchool SaaS v2.2 E2E Suite', () => {
     await page.getByTestId('login-code-input').fill('GSAT01');
     await page.getByTestId('login-password-input').fill('Demo@1234');
     await page.getByTestId('login-submit').click();
-    await expect(page).toHaveURL(/\/attendance/);
+    await expect(page).toHaveURL(/\/teacher/);
+    await page.goto('/attendance');
 
     const toggle = page.getByTestId('attendance-toggle-GSA-6A-002');
     await expect(toggle).toBeVisible();

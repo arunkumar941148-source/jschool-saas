@@ -5,8 +5,9 @@ import {
   calculateAttendancePercentage,
   calculateExamResult,
 } from '@/lib/calculations';
-import { getAcademicYearDateRange, getTodayUtcDate } from '@/lib/academicYear';
+import { getAcademicYearDateRange, getTodayIstDate, getTodayUtcDate } from '@/lib/academicYear';
 import { getStudentRusticationStatus } from '@/lib/discipline';
+import { canViewStudent360 } from '@/lib/teacherAcl';
 
 export async function GET(
   _req: NextRequest,
@@ -16,12 +17,23 @@ export async function GET(
     'SUPER_ADMIN',
     'SCHOOL_OWNER',
     'ADMIN_CLERK',
+    'TEACHER',
   ]);
   if (errorResponse) return errorResponse;
 
   const { id } = await context.params;
   if (!/^[0-9a-f-]{36}$/i.test(id)) {
     return NextResponse.json({ error: 'Invalid student id' }, { status: 400 });
+  }
+
+  if (user.role === 'TEACHER') {
+    const allowed = await canViewStudent360(user, id, getTodayIstDate());
+    if (!allowed) {
+      return NextResponse.json(
+        { error: 'Forbidden: Only the active Class Teacher can view full Student 360 profiles.' },
+        { status: 403 }
+      );
+    }
   }
 
   const school = await prisma.school.findUnique({
@@ -74,6 +86,14 @@ export async function GET(
         },
       },
       praises_received: {
+        ...(user.role === 'TEACHER'
+          ? {
+              where: {
+                revoked_at: null,
+                visibility: { in: ['CAMPUS_WALL', 'HALL_OF_FAME'] },
+              },
+            }
+          : {}),
         orderBy: { created_at: 'desc' },
         select: {
           id: true,

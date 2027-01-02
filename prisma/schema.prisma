@@ -68,6 +68,11 @@ enum RequestCategory {
   OTHER
 }
 
+enum ClassTeacherAssignmentType {
+  PERMANENT
+  TEMPORARY_ACTING
+}
+
 model School {
   id                  String   @id @default(uuid()) @db.Uuid
   name                String
@@ -95,6 +100,8 @@ model School {
   staff_attendances   StaffAttendance[]
   praises             Praise[]
   school_requests     SchoolRequest[]
+  class_teacher_assignments ClassTeacherAssignment[]
+  subject_teacher_mappings  SubjectTeacherMapping[]
 
   @@map("schools")
 }
@@ -132,8 +139,10 @@ model User {
   pin_resets_actor         PinResetAudit[]   @relation("PinResetActor")
   praises_received         Praise[]          @relation("PraiseRecipientUser")
   praises_given            Praise[]          @relation("PraiseGivenBy")
-  requests_raised          SchoolRequest[]   @relation("RequestRaisedBy")
-  requests_resolved        SchoolRequest[]   @relation("RequestResolvedBy")
+  requests_raised          SchoolRequest[]          @relation("RequestRaisedBy")
+  requests_resolved        SchoolRequest[]          @relation("RequestResolvedBy")
+  class_teacher_assignments ClassTeacherAssignment[] @relation("ClassTeacherUser")
+  subject_teacher_mappings  SubjectTeacherMapping[]  @relation("SubjectTeacherUser")
 
   @@index([school_id, role])
   @@map("users")
@@ -152,8 +161,10 @@ model Class {
   class_teacher User?        @relation("ClassTeacher", fields: [class_teacher_id], references: [id], onDelete: SetNull)
   students      Student[]
   subjects      Subject[]
-  attendance    Attendance[]
-  notices       Notice[]
+  attendance                Attendance[]
+  notices                   Notice[]
+  class_teacher_assignments ClassTeacherAssignment[]
+  subject_teacher_mappings  SubjectTeacherMapping[]
 
   @@unique([school_id, name, section])
   @@index([school_id])
@@ -207,7 +218,8 @@ model Subject {
   school  School @relation(fields: [school_id], references: [id], onDelete: Cascade)
   class   Class  @relation(fields: [class_id], references: [id], onDelete: Cascade)
   teacher User?  @relation("SubjectTeacher", fields: [teacher_id], references: [id], onDelete: SetNull)
-  marks   Mark[]
+  marks                    Mark[]
+  subject_teacher_mappings SubjectTeacherMapping[]
 
   @@unique([school_id, class_id, name])
   @@index([school_id, class_id])
@@ -417,4 +429,46 @@ model SchoolRequest {
   @@index([school_id, status])
   @@index([school_id, raised_by_id])
   @@map("school_requests")
+}
+
+model ClassTeacherAssignment {
+  id          String                     @id @default(uuid()) @db.Uuid
+  school_id   String                     @db.Uuid
+  class_id    String                     @db.Uuid
+  teacher_id  String                     @db.Uuid
+  type        ClassTeacherAssignmentType @default(PERMANENT)
+  from_date   DateTime?                  @db.Date
+  to_date     DateTime?                  @db.Date
+  is_active   Boolean                    @default(true)
+  assigned_by String                     @db.Uuid
+  created_at  DateTime                   @default(now())
+  updated_at  DateTime                   @updatedAt
+
+  school  School @relation(fields: [school_id], references: [id], onDelete: Cascade)
+  class   Class  @relation(fields: [class_id], references: [id], onDelete: Cascade)
+  teacher User   @relation("ClassTeacherUser", fields: [teacher_id], references: [id], onDelete: Cascade)
+
+  @@index([school_id, class_id, is_active])
+  @@index([school_id, teacher_id, is_active])
+  @@map("class_teacher_assignments")
+}
+
+model SubjectTeacherMapping {
+  id          String   @id @default(uuid()) @db.Uuid
+  school_id   String   @db.Uuid
+  class_id    String   @db.Uuid
+  subject_id  String   @db.Uuid
+  teacher_id  String   @db.Uuid
+  assigned_by String   @db.Uuid
+  created_at  DateTime @default(now())
+
+  school  School  @relation(fields: [school_id], references: [id], onDelete: Cascade)
+  class   Class   @relation(fields: [class_id], references: [id], onDelete: Cascade)
+  subject Subject @relation(fields: [subject_id], references: [id], onDelete: Cascade)
+  teacher User    @relation("SubjectTeacherUser", fields: [teacher_id], references: [id], onDelete: Cascade)
+
+  @@unique([school_id, class_id, subject_id, teacher_id])
+  @@index([school_id, teacher_id])
+  @@index([school_id, class_id, subject_id])
+  @@map("subject_teacher_mappings")
 }
