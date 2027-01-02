@@ -10,14 +10,6 @@ import {
   EyeOff,
 } from 'lucide-react';
 
-const DEMO_CODES = [
-  { label: 'Owner', code: 'GSAO01', secret: 'Demo@1234' },
-  { label: 'Clerk', code: 'GSAC01', secret: 'Demo@1234' },
-  { label: 'Teacher', code: 'GSAT01', secret: 'Demo@1234' },
-  { label: 'Parent', code: 'GSAP01', secret: '123456' },
-  { label: 'Student', code: 'GSAS01', secret: '123456' },
-];
-
 export default function LoginPage() {
   const [loginCode, setLoginCode] = useState('');
   const [password, setPassword] = useState('');
@@ -48,12 +40,6 @@ export default function LoginPage() {
       setError('Network error. Please try again.');
       setLoading(false);
     }
-  }
-
-  function fillDemo(code: string, secret: string) {
-    setLoginCode(code);
-    setPassword(secret);
-    setError(null);
   }
 
   return (
@@ -181,25 +167,6 @@ export default function LoginPage() {
               <strong>P</strong> Parent &middot; <strong>S</strong> Student
             </em>
           </p>
-        </div>
-
-        {/* Demo Quick Fill */}
-        <div className="mt-5 border-t border-slate-100 pt-4">
-          <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-            Demo Accounts (GSA)
-          </p>
-          <div className="grid grid-cols-5 gap-1.5">
-            {DEMO_CODES.map((d) => (
-              <button
-                key={d.code}
-                type="button"
-                onClick={() => fillDemo(d.code, d.secret)}
-                className="min-h-[38px] rounded-lg border border-slate-200 bg-slate-50 px-1 py-1.5 text-[11px] font-semibold text-slate-700 transition hover:bg-orange-50 hover:text-orange-700"
-              >
-                {d.label}
-              </button>
-            ))}
-          </div>
         </div>
       </div>
     </div>
