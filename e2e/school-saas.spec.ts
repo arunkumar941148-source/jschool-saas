@@ -16,7 +16,7 @@ test.describe('JSchool SaaS v2.2 E2E Suite', () => {
     const accounts = [
       { code: 'GSAO01', secret: 'Demo@1234', url: /\/dashboard/ },
       { code: 'gsac01', secret: 'Demo@1234', url: /\/clerk/ },
-      { code: 'gsat01', secret: 'Demo@1234', url: /\/attendance/ },
+      { code: 'gsat01', secret: 'Demo@1234', url: /\/teacher/ },
       { code: 'gsap01', secret: '123456', url: /\/parent/ },
       { code: 'gsas01', secret: '123456', url: /\/student/ },
     ];
@@ -585,7 +585,8 @@ test.describe('JSchool SaaS v2.2 E2E Suite', () => {
     await page.getByTestId('login-code-input').fill('GSAT01');
     await page.getByTestId('login-password-input').fill('Demo@1234');
     await page.getByTestId('login-submit').click();
-    await expect(page).toHaveURL(/\/attendance/);
+    await expect(page).toHaveURL(/\/teacher/);
+    await page.goto('/attendance');
 
     await expect(
       page.getByTestId('attendance-rusticated-badge-GSA-6A-004')
@@ -753,7 +754,7 @@ test.describe('JSchool SaaS v2.2 E2E Suite', () => {
     await page.getByTestId('login-code-input').fill('GSAT01');
     await page.getByTestId('login-password-input').fill('Demo@1234');
     await page.getByTestId('login-submit').click();
-    await expect(page).toHaveURL(/\/attendance/);
+    await expect(page).toHaveURL(/\/teacher/);
     await page.waitForLoadState('networkidle');
     const teacherPraiseCard = page.getByTestId('teacher-praise-card');
     await expect(teacherPraiseCard).toBeVisible();
@@ -1852,7 +1853,8 @@ test.describe('JSchool SaaS v2.2 E2E Suite', () => {
     await page.getByTestId('login-code-input').fill('GSAT01');
     await page.getByTestId('login-password-input').fill('Demo@1234');
     await page.getByTestId('login-submit').click();
-    await expect(page).toHaveURL(/\/attendance/);
+    await expect(page).toHaveURL(/\/teacher/);
+    await page.goto('/attendance');
 
     const toggle = page.getByTestId('attendance-toggle-GSA-6A-002');
     await expect(toggle).toBeVisible();

@@ -265,7 +265,7 @@ test.describe('Praise Visibility & Today Strip E2E Suite', () => {
       await page.getByTestId('login-code-input').fill('GSAT01');
       await page.getByTestId('login-password-input').fill('Demo@1234');
       await page.getByTestId('login-submit').click();
-      await expect(page).toHaveURL(/\/attendance/);
+      await expect(page).toHaveURL(/\/teacher/);
       await page.waitForLoadState('networkidle');
       await expect(page.getByTestId('today-praise-strip')).toHaveCount(0);
     } finally {
@@ -305,7 +305,7 @@ test.describe('Praise Visibility & Today Strip E2E Suite', () => {
       await page.getByTestId('login-code-input').fill('GSAT01');
       await page.getByTestId('login-password-input').fill('Demo@1234');
       await page.getByTestId('login-submit').click();
-      await expect(page).toHaveURL(/\/attendance/);
+      await expect(page).toHaveURL(/\/teacher/);
       await page.waitForLoadState('networkidle');
 
       await expect(page.getByTestId('today-praise-strip')).toHaveCount(1);

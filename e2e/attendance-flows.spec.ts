@@ -81,7 +81,8 @@ test.describe('Attendance Flows Across All User Profiles', () => {
     await page.getByTestId('login-code-input').fill('GSAT01');
     await page.getByTestId('login-password-input').fill('Demo@1234');
     await page.getByTestId('login-submit').click();
-    await expect(page).toHaveURL(/\/attendance/);
+    await expect(page).toHaveURL(/\/teacher/);
+    await page.goto('/attendance');
 
     await cycleToggleTo(page.getByTestId('attendance-toggle-GSA-6A-001'), 'LEAVE');
     await page.getByTestId('save-attendance-btn').click();
@@ -248,7 +249,8 @@ test.describe('Attendance Flows Across All User Profiles', () => {
       await page.getByTestId('login-code-input').fill('GSAT02');
       await page.getByTestId('login-password-input').fill('Demo@1234');
       await page.getByTestId('login-submit').click();
-      await expect(page).toHaveURL(/\/attendance/);
+      await expect(page).toHaveURL(/\/teacher/);
+      await page.goto('/attendance');
       await expect(page.getByTestId('attendance-toggle-GSA-7A-001')).toBeVisible();
 
       // Switch to suspended date -> locked banner + disabled save button
@@ -303,7 +305,8 @@ test.describe('Attendance Flows Across All User Profiles', () => {
     await page.getByTestId('login-code-input').fill('GSAT01');
     await page.getByTestId('login-password-input').fill('Demo@1234');
     await page.getByTestId('login-submit').click();
-    await expect(page).toHaveURL(/\/attendance/);
+    await expect(page).toHaveURL(/\/teacher/);
+    await page.goto('/attendance');
 
     // Today: student is NOT locked
     await page.getByTestId('attendance-date-input').fill(today);
@@ -440,7 +443,7 @@ test.describe('Attendance Flows Across All User Profiles', () => {
     await expect(page).toHaveURL(/\/dashboard/);
 
     await page.goto('/staff');
-    await page.getByTestId('staff-row-GSAT01').click();
+    await page.getByTestId('staff-row-GSAT01').locator('button').first().click();
     await expect(page.getByTestId('staff-drawer-attendance')).toContainText('YTD');
 
     // Restore both to PRESENT for clean repeatable runs

@@ -260,4 +260,44 @@ test.describe('Teacher Lifecycle & Assignment Spec (T1–T7)', () => {
     await clerkACtx.dispose();
     await ownerBCtx.dispose();
   });
+
+  test('T8. Teacher UX flow: /teacher Home -> /sections -> /marks?tab=consolidated -> /students View 360°', async ({
+    page,
+  }) => {
+    await page.goto('/login');
+    await page.getByTestId('login-code-input').fill('GSAT01');
+    await page.getByTestId('login-password-input').fill('Demo@1234');
+    await page.getByTestId('login-submit').click();
+
+    // Lands cleanly on /teacher Home dashboard (no inline roll-call grid or consolidated table)
+    await expect(page).toHaveURL(/\/teacher/);
+    await expect(page.getByTestId('teacher-home-dashboard')).toBeVisible();
+    await expect(page.getByTestId('save-attendance-btn')).toHaveCount(0);
+    await expect(page.getByTestId('consolidated-marksheet-view')).toHaveCount(0);
+
+    // Click Mapped Sections KPI -> opens /sections showing all 3 Mathematics mappings
+    await page.getByTestId('kpi-sections-link').click();
+    await expect(page).toHaveURL(/\/sections/);
+    await expect(page.getByTestId('teacher-sections-page')).toBeVisible();
+    await expect(page.getByTestId('mapped-section-card-Class 6-A-Mathematics')).toBeVisible();
+    await expect(page.getByTestId('mapped-section-card-Class 7-A-Mathematics')).toBeVisible();
+    await expect(page.getByTestId('mapped-section-card-Class 8-A-Mathematics')).toBeVisible();
+
+    // Open Consolidated Sheet directly on /marks?tab=consolidated
+    await page.getByTestId('sections-homeroom-card').getByRole('link', { name: /Consolidated Sheet/i }).click();
+    await expect(page).toHaveURL(/\/marks\?tab=consolidated/);
+    await expect(page.getByTestId('consolidated-marksheet-view')).toBeVisible();
+
+    // Open /students -> homeroom student GSA-6A-001 opens working View 360° drawer
+    await page.goto('/students');
+    await expect(page.getByTestId('view-360-btn-GSA-6A-001')).toBeVisible();
+    await page.getByTestId('view-360-btn-GSA-6A-001').click();
+    await expect(page.getByTestId('student-360-drawer')).toBeVisible();
+    await expect(page.getByTestId('student-360-parent')).toBeVisible();
+    await expect(page.getByTestId('student-360-attendance')).toBeVisible();
+    await page.getByTestId('student-360-close').click();
+
+    // Subject-only class student (GSA-7A-001) shows locked Subject Only indicator
+    await expect(page.getByTestId('view-360-btn-GSA-7A-001')).toHaveCount(0);
+  });
 });

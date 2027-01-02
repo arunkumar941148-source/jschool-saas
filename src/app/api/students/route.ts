@@ -2,7 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { getTodayIstDate } from '@/lib/academicYear';
-import { getTeacherAccessibleClassIds } from '@/lib/teacherAcl';
+import {
+  getActiveHomeroomClassIds,
+  getTeacherAccessibleClassIds,
+} from '@/lib/teacherAcl';
 
 export async function GET(req: NextRequest) {
   const { user, errorResponse } = await requireAuth([
@@ -18,12 +21,16 @@ export async function GET(req: NextRequest) {
   const search = searchParams.get('search')?.trim();
 
   let allowedClassIds: string[] | null = null;
+  const homeroomClassIdSet = new Set<string>();
   if (user.role === 'TEACHER') {
-    allowedClassIds = await getTeacherAccessibleClassIds(
-      user.schoolId,
-      user.userId,
-      getTodayIstDate()
-    );
+    const todayIst = getTodayIstDate();
+    const [accessible, homerooms] = await Promise.all([
+      getTeacherAccessibleClassIds(user.schoolId, user.userId, todayIst),
+      getActiveHomeroomClassIds(user.schoolId, user.userId, todayIst),
+    ]);
+    allowedClassIds = accessible;
+    for (const h of homerooms) homeroomClassIdSet.add(h.classId);
+
     if (classId && !allowedClassIds.includes(classId)) {
       return NextResponse.json(
         { error: 'Forbidden: Class not assigned to teacher.' },
@@ -75,5 +82,11 @@ export async function GET(req: NextRequest) {
     orderBy: [{ class: { name: 'asc' } }, { roll_no: 'asc' }],
   });
 
-  return NextResponse.json({ students });
+  return NextResponse.json({
+    students: students.map((st) => ({
+      ...st,
+      canView360:
+        user.role !== 'TEACHER' || homeroomClassIdSet.has(st.class_id),
+    })),
+  });
 }

@@ -14,7 +14,7 @@ export const HOME_ROUTE_MAP: Record<UserRole, string> = {
   SUPER_ADMIN: '/dashboard',
   SCHOOL_OWNER: '/dashboard',
   ADMIN_CLERK: '/clerk',
-  TEACHER: '/attendance',
+  TEACHER: '/teacher',
   PARENT: '/parent',
   STUDENT: '/student',
 };

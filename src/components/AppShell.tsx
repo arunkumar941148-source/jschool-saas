@@ -51,8 +51,10 @@ function getNavItemsForRole(
       ];
     case 'TEACHER':
       return [
+        { href: '/teacher', label: 'Home', icon: LayoutDashboard },
         { href: '/attendance', label: 'Attendance', icon: CheckSquare },
-        { href: '/marks', label: 'Marks & PDF', icon: FileSpreadsheet },
+        { href: '/marks', label: 'Marks', icon: FileSpreadsheet },
+        { href: '/sections', label: 'Sections', icon: BookOpen },
         { href: '/students', label: 'Students', icon: Users },
       ];
     case 'PARENT':
@@ -81,7 +83,7 @@ function getHomeHref(role?: string): string {
     case 'ADMIN_CLERK':
       return '/clerk';
     case 'TEACHER':
-      return '/attendance';
+      return '/teacher';
     case 'PARENT':
       return '/parent';
     case 'STUDENT':
