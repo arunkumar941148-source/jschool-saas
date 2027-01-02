@@ -915,12 +915,20 @@ test.describe('JSchool SaaS v2.2 E2E Suite', () => {
       expect(
         (
           await ctx.post('/api/praises', {
-            data: {
-              recipientType: 'STUDENT',
-              studentId: stId,
-              title: 'Blocked',
-              message: 'Blocked',
-            },
+            data:
+              ctx === teacherCtx
+                ? {
+                    recipientType: 'TEACHER',
+                    userId: tId,
+                    title: 'Blocked',
+                    message: 'Teachers cannot praise staff',
+                  }
+                : {
+                    recipientType: 'STUDENT',
+                    studentId: stId,
+                    title: 'Blocked',
+                    message: 'Blocked',
+                  },
           })
         ).status()
       ).toBe(403);

@@ -24,10 +24,30 @@ export async function GET() {
   const editableSubjectsByClass = new Map<string, string[]>();
 
   if (user.role === 'TEACHER') {
-    const [accessible, homerooms, mappings] = await Promise.all([
+    const { isUserSuspendedOnDate } = await import('@/lib/discipline');
+    const [accessible, homerooms, mappings, permSeat, dbTeacher] = await Promise.all([
       getTeacherAccessibleClassIds(user.schoolId, user.userId, todayIst),
       getActiveHomeroomClassIds(user.schoolId, user.userId, todayIst),
       getTeacherMappedSubjects(user.schoolId, user.userId),
+      prisma.classTeacherAssignment.findFirst({
+        where: {
+          school_id: user.schoolId,
+          teacher_id: user.userId,
+          type: 'PERMANENT',
+          is_active: true,
+        },
+        select: { class_id: true },
+      }),
+      prisma.user.findUnique({
+        where: { id: user.userId },
+        select: {
+          is_active: true,
+          is_permanently_dismissed: true,
+          suspended_from: true,
+          suspended_to: true,
+          suspension_reason: true,
+        },
+      }),
     ]);
     allowedClassIds = accessible;
     for (const h of homerooms) {
@@ -35,6 +55,21 @@ export async function GET() {
         isActing: h.isActing,
         actingUntil: h.actingUntil,
       });
+    }
+    // Keep permanent homeroom visible ONLY when suspended so /attendance renders the suspension lock banner
+    if (
+      permSeat &&
+      !homeroomMap.has(permSeat.class_id) &&
+      dbTeacher &&
+      isUserSuspendedOnDate(dbTeacher, todayIst)
+    ) {
+      homeroomMap.set(permSeat.class_id, {
+        isActing: false,
+        actingUntil: null,
+      });
+      if (!allowedClassIds.includes(permSeat.class_id)) {
+        allowedClassIds = [...allowedClassIds, permSeat.class_id];
+      }
     }
     for (const m of mappings) {
       const list = editableSubjectsByClass.get(m.classId) ?? [];

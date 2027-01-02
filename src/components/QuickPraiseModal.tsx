@@ -28,6 +28,7 @@ interface QuickPraiseModalProps {
   onClose: () => void;
   onSent: (recipientName: string, visibility?: PraiseVisibilityValue) => void;
   initialRecipient?: InitialPraiseRecipient | null;
+  allowedRecipientTypes?: Array<'TEACHER' | 'STUDENT'>;
 }
 
 const TEACHER_PRESETS = [
@@ -49,9 +50,14 @@ export function QuickPraiseModal({
   onClose,
   onSent,
   initialRecipient = null,
+  allowedRecipientTypes = ['TEACHER', 'STUDENT'],
 }: QuickPraiseModalProps) {
+  const defaultType: 'TEACHER' | 'STUDENT' =
+    initialRecipient?.type ??
+    (allowedRecipientTypes.includes('TEACHER') ? 'TEACHER' : 'STUDENT');
+
   const [recipientType, setRecipientType] = useState<'TEACHER' | 'STUDENT'>(
-    initialRecipient?.type ?? 'TEACHER'
+    defaultType
   );
   const [query, setQuery] = useState('');
   const [options, setOptions] = useState<PraiseRecipientOption[]>([]);
@@ -66,12 +72,10 @@ export function QuickPraiseModal({
       : null
   );
   const [selectedTitle, setSelectedTitle] = useState<string>(
-    (initialRecipient?.type ?? 'TEACHER') === 'TEACHER'
-      ? TEACHER_PRESETS[0]
-      : STUDENT_PRESETS[0]
+    defaultType === 'TEACHER' ? TEACHER_PRESETS[0] : STUDENT_PRESETS[0]
   );
   const [visibility, setVisibility] = useState<PraiseVisibilityValue>(
-    getDefaultVisibilityForRecipient(initialRecipient?.type ?? 'TEACHER')
+    getDefaultVisibilityForRecipient(defaultType)
   );
   const [message, setMessage] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -262,7 +266,7 @@ export function QuickPraiseModal({
 
         <form onSubmit={handleSubmit} className="space-y-4">
           {/* Step 1: Recipient Type */}
-          {!initialRecipient && (
+          {!initialRecipient && allowedRecipientTypes.length > 1 && (
             <div>
               <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">
                 1. Recipient Type

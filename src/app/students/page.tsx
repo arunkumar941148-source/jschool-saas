@@ -4,6 +4,7 @@ import React, { Suspense, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { AppShell } from '@/components/AppShell';
 import { Student360Drawer } from '@/components/Student360Drawer';
+import { QuickPraiseModal } from '@/components/QuickPraiseModal';
 import {
   Upload,
   Download,
@@ -12,6 +13,7 @@ import {
   AlertTriangle,
   Eye,
   Lock,
+  Sparkles,
 } from 'lucide-react';
 
 interface StudentItem {
@@ -86,10 +88,16 @@ function StudentsContent() {
   const [importResult, setImportResult] = useState<ImportResult | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
+  const [praiseTarget, setPraiseTarget] = useState<StudentItem | null>(null);
+  const [praiseToast, setPraiseToast] = useState<string | null>(null);
   const [todayStr, setTodayStr] = useState('');
   const [pendingApprovalsCount, setPendingApprovalsCount] = useState(0);
 
   const canImport = user?.role === 'ADMIN_CLERK';
+  const canPraiseStudents =
+    user?.role === 'SCHOOL_OWNER' ||
+    user?.role === 'SUPER_ADMIN' ||
+    user?.role === 'TEACHER';
   const canOpen360ForRow = (st: StudentItem) => {
     if (
       user?.role === 'SCHOOL_OWNER' ||
@@ -474,25 +482,41 @@ function StudentsContent() {
                       </div>
                     </td>
                     <td className="px-4 py-3 text-right">
-                      {rowCan360 ? (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setSelectedStudentId(st.id);
-                          }}
-                          data-testid={`view-360-btn-${st.admission_no}`}
-                          className="inline-flex min-h-[34px] items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1 text-xs font-bold text-slate-800 transition hover:border-orange-300 hover:bg-orange-50 hover:text-orange-700"
-                        >
-                          <Eye className="h-3.5 w-3.5" />
-                          View 360°
-                        </button>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-1 text-[10px] font-semibold text-slate-500">
-                          <Lock className="h-3 w-3" />
-                          Subject Only
-                        </span>
-                      )}
+                      <div className="inline-flex items-center justify-end gap-1.5">
+                        {canPraiseStudents && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setPraiseTarget(st);
+                            }}
+                            data-testid={`praise-student-btn-${st.admission_no}`}
+                            className="inline-flex min-h-[34px] items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-700 transition hover:bg-emerald-100"
+                          >
+                            <Sparkles className="h-3.5 w-3.5" />
+                            Praise
+                          </button>
+                        )}
+                        {rowCan360 ? (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelectedStudentId(st.id);
+                            }}
+                            data-testid={`view-360-btn-${st.admission_no}`}
+                            className="inline-flex min-h-[34px] items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1 text-xs font-bold text-slate-800 transition hover:border-orange-300 hover:bg-orange-50 hover:text-orange-700"
+                          >
+                            <Eye className="h-3.5 w-3.5" />
+                            View 360°
+                          </button>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-1 text-[10px] font-semibold text-slate-500">
+                            <Lock className="h-3 w-3" />
+                            Subject Only
+                          </span>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 );
@@ -512,6 +536,16 @@ function StudentsContent() {
         </div>
       </div>
 
+      {praiseToast && (
+        <div
+          data-testid="student-praise-toast"
+          className="animate-toast-in fixed right-4 top-20 z-50 flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-semibold text-white shadow-lg"
+        >
+          <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+          {praiseToast}
+        </div>
+      )}
+
       <Student360Drawer
         key={selectedStudentId ?? 'closed'}
         studentId={selectedStudentId}
@@ -520,6 +554,26 @@ function StudentsContent() {
         onSelectStudent={(id) => setSelectedStudentId(id)}
         onUpdated={() => void loadStudents(selectedClass, search)}
       />
+
+      {praiseTarget && (
+        <QuickPraiseModal
+          open={Boolean(praiseTarget)}
+          allowedRecipientTypes={user?.role === 'TEACHER' ? ['STUDENT'] : undefined}
+          initialRecipient={{
+            type: 'STUDENT',
+            id: praiseTarget.id,
+            name: praiseTarget.full_name,
+            subtitle: `${praiseTarget.class.name}-${praiseTarget.class.section} · Roll ${String(
+              praiseTarget.roll_no
+            ).padStart(2, '0')}`,
+          }}
+          onClose={() => setPraiseTarget(null)}
+          onSent={(name) => {
+            setPraiseToast(`Praise sent to ${name}!`);
+            setTimeout(() => setPraiseToast(null), 3200);
+          }}
+        />
+      )}
     </AppShell>
   );
 }

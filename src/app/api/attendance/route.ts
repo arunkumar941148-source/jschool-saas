@@ -171,6 +171,17 @@ export async function POST(req: NextRequest) {
     const targetDate = new Date(`${date}T00:00:00.000Z`);
 
     if (user.role === 'TEACHER') {
+      const { getTodayIstIsoDate } = await import('@/lib/academicYear');
+      const todayIst = getTodayIstIsoDate();
+      if (date !== todayIst) {
+        return NextResponse.json(
+          {
+            error: `Forbidden: Teachers can only mark attendance for today's date (${todayIst}).`,
+          },
+          { status: 403 }
+        );
+      }
+
       const dbTeacher = await prisma.user.findUnique({
         where: { id: user.userId },
         select: {

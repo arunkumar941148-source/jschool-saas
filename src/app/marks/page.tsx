@@ -457,6 +457,32 @@ function MarksContent() {
           )}
 
           {/* Spreadsheet-like Inline Grid */}
+          {user?.role === 'TEACHER' && subjects.length === 0 ? (
+            <div
+              data-testid="no-mapped-subjects-entry"
+              className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center"
+            >
+              <p className="text-sm font-bold text-slate-800">
+                No subjects mapped to you in this class
+              </p>
+              <p className="mt-1 text-xs text-slate-500">
+                Only your personally mapped subjects appear on the entry tab.
+                {showConsolidatedTab
+                  ? ' Switch to the Consolidated Sheet tab to review all subjects read-only.'
+                  : ''}
+              </p>
+              {showConsolidatedTab && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('consolidated')}
+                  className="mt-4 inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-orange-600 px-4 py-1.5 text-xs font-bold text-white hover:bg-orange-700"
+                >
+                  <Table className="h-3.5 w-3.5" />
+                  Open Consolidated Sheet
+                </button>
+              )}
+            </div>
+          ) : (
           <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_2px_10px_-3px_rgba(15,23,42,0.06)]">
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
@@ -567,6 +593,7 @@ function MarksContent() {
               </table>
             </div>
           </div>
+          )}
 
           {hasEditableSubjects && (
             <div className="mt-4 flex justify-end">

@@ -42,7 +42,7 @@ export async function GET(req: NextRequest) {
     );
   }
 
-  let canViewAllSubjects = true;
+  let canViewConsolidated = true;
   let editableSubjectIds: Set<string> | null = null;
 
   if (user.role === 'TEACHER') {
@@ -67,14 +67,16 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    canViewAllSubjects = canConsolidated;
+    canViewConsolidated = canConsolidated;
     editableSubjectIds = new Set(myMappings.map((m) => m.subject_id));
   }
 
-  const subjectFilter =
-    !canViewAllSubjects && editableSubjectIds
-      ? { id: { in: Array.from(editableSubjectIds) } }
-      : {};
+  // On My Subject Entry, TEACHERS see ONLY their personally mapped subjects
+  // (Class Teachers inspect all other subjects via the separate Consolidated tab).
+  const isTeacherScoped = user.role === 'TEACHER' && editableSubjectIds !== null;
+  const subjectFilter = isTeacherScoped
+    ? { id: { in: Array.from(editableSubjectIds!) } }
+    : {};
 
   const [students, subjects, marks] = await Promise.all([
     prisma.student.findMany({
@@ -97,8 +99,8 @@ export async function GET(req: NextRequest) {
         school_id: user.schoolId,
         exam_id: examId,
         student: { class_id: classId },
-        ...(!canViewAllSubjects && editableSubjectIds
-          ? { subject_id: { in: Array.from(editableSubjectIds) } }
+        ...(isTeacherScoped
+          ? { subject_id: { in: Array.from(editableSubjectIds!) } }
           : {}),
       },
       select: {
@@ -114,7 +116,7 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({
     exam,
     class: cls,
-    canViewConsolidated: canViewAllSubjects,
+    canViewConsolidated,
     students,
     subjects: subjects.map((s) => ({
       ...s,

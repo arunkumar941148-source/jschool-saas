@@ -300,4 +300,101 @@ test.describe('Teacher Lifecycle & Assignment Spec (T1–T7)', () => {
     // Subject-only class student (GSA-7A-001) shows locked Subject Only indicator
     await expect(page.getByTestId('view-360-btn-GSA-7A-001')).toHaveCount(0);
   });
+
+  test('T9. Locked attendance, strictly scoped My Subject Entry, dismissible shoutout strip, and teacher student praise', async ({
+    page,
+    playwright,
+  }) => {
+    const ownerCtx = await playwright.request.newContext({ baseURL: BASE_URL });
+    const t1Ctx = await playwright.request.newContext({ baseURL: BASE_URL });
+    const t4Ctx = await playwright.request.newContext({ baseURL: BASE_URL });
+    await loginApi(ownerCtx, 'GSAO01', 'Demo@1234');
+    await loginApi(t1Ctx, 'GSAT01', 'Demo@1234');
+    await loginApi(t4Ctx, 'GSAT04', 'Demo@1234');
+
+    const createdPraiseIds: string[] = [];
+    try {
+      const classes = (await (await ownerCtx.get('/api/classes')).json()).classes as Array<{
+        id: string;
+        name: string;
+        section: string;
+      }>;
+      const exams = (await (await ownerCtx.get('/api/exams')).json()).exams as Array<{
+        id: string;
+      }>;
+      const class6A = classes.find((c) => c.name === 'Class 6' && c.section === 'A')!;
+      const st6A = (
+        (await (await ownerCtx.get(`/api/students?classId=${class6A.id}`)).json())
+          .students as Array<{ id: string; admission_no: string }>
+      )[0];
+
+      // 1. My Subject Entry for GSAT01 (Class Teacher of 6-A who teaches ONLY Mathematics) returns ONLY Mathematics
+      const marksRes = await t1Ctx.get(`/api/marks?examId=${exams[0].id}&classId=${class6A.id}`);
+      expect(marksRes.status()).toBe(200);
+      const marksBody = await marksRes.json();
+      expect(marksBody.canViewConsolidated).toBe(true);
+      expect(marksBody.subjects.map((s: { name: string }) => s.name)).toEqual(['Mathematics']);
+
+      // 2. Class Teacher (GSAT01) and Subject Teacher (GSAT04) CAN praise students in classes they teach
+      const ctPraise = await t1Ctx.post('/api/praises', {
+        data: {
+          recipientType: 'STUDENT',
+          studentId: st6A.id,
+          visibility: 'PARENT_SCOPED',
+          title: 'Great Class Participation',
+          message: 'Well done in Math class today!',
+        },
+      });
+      expect(ctPraise.status()).toBe(201);
+      createdPraiseIds.push((await ctPraise.json()).praise.id);
+
+      const stPraise = await t4Ctx.post('/api/praises', {
+        data: {
+          recipientType: 'STUDENT',
+          studentId: st6A.id,
+          visibility: 'CAMPUS_WALL',
+          title: 'Helpful in Hindi',
+          message: 'Awesome teamwork during reading hour!',
+        },
+      });
+      expect(stPraise.status()).toBe(201);
+      createdPraiseIds.push((await stPraise.json()).praise.id);
+
+      // Teachers CANNOT praise other teachers (403)
+      const staff = (await (await ownerCtx.get('/api/staff')).json()).staff as Array<{
+        id: string;
+        login_code: string;
+      }>;
+      const gsat02 = staff.find((s) => s.login_code === 'GSAT02')!;
+      const blockedTeacherPraise = await t1Ctx.post('/api/praises', {
+        data: {
+          recipientType: 'TEACHER',
+          userId: gsat02.id,
+          visibility: 'STAFF_WALL',
+          title: 'Blocked',
+          message: 'Teachers cannot praise staff',
+        },
+      });
+      expect(blockedTeacherPraise.status()).toBe(403);
+
+      // 3. Dismissible shoutout strip persists across reload on the same IST day
+      await page.goto('/login');
+      await page.getByTestId('login-code-input').fill('GSAT01');
+      await page.getByTestId('login-password-input').fill('Demo@1234');
+      await page.getByTestId('login-submit').click();
+      await expect(page).toHaveURL(/\/teacher/);
+      await expect(page.getByTestId('today-praise-strip')).toBeVisible();
+      await page.getByTestId('dismiss-praise-strip-btn').click();
+      await expect(page.getByTestId('today-praise-strip')).toHaveCount(0);
+      await page.reload();
+      await expect(page.getByTestId('today-praise-strip')).toHaveCount(0);
+    } finally {
+      for (const id of createdPraiseIds) {
+        await ownerCtx.delete(`/api/praises/${id}`);
+      }
+      await ownerCtx.dispose();
+      await t1Ctx.dispose();
+      await t4Ctx.dispose();
+    }
+  });
 });

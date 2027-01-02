@@ -164,6 +164,7 @@ export async function POST(req: NextRequest) {
   const { user, errorResponse } = await requireAuth([
     'SUPER_ADMIN',
     'SCHOOL_OWNER',
+    'TEACHER',
   ]);
   if (errorResponse) return errorResponse;
 
@@ -183,6 +184,15 @@ export async function POST(req: NextRequest) {
   }
 
   const { recipientType, studentId, userId, title, message } = parsed.data;
+
+  // Teachers (both Class Teacher and Subject Teacher) may praise students ONLY
+  if (user.role === 'TEACHER' && recipientType !== 'STUDENT') {
+    return NextResponse.json(
+      { error: 'Forbidden: Teachers can only send praise to students.' },
+      { status: 403 }
+    );
+  }
+
   const visibility =
     parsed.data.visibility ?? getDefaultVisibilityForRecipient(recipientType);
 
@@ -198,10 +208,28 @@ export async function POST(req: NextRequest) {
   if (recipientType === 'STUDENT') {
     const exists = await prisma.student.findFirst({
       where: { id: studentId!, school_id: user.schoolId },
-      select: { id: true },
+      select: { id: true, class_id: true },
     });
     if (!exists) {
       return NextResponse.json({ error: 'Student not found' }, { status: 404 });
+    }
+    if (user.role === 'TEACHER') {
+      const { getTodayIstDate } = await import('@/lib/academicYear');
+      const { getTeacherAccessibleClassIds } = await import('@/lib/teacherAcl');
+      const accessible = await getTeacherAccessibleClassIds(
+        user.schoolId,
+        user.userId,
+        getTodayIstDate()
+      );
+      if (!accessible.includes(exists.class_id)) {
+        return NextResponse.json(
+          {
+            error:
+              'Forbidden: You can only send praise to students in classes you teach.',
+          },
+          { status: 403 }
+        );
+      }
     }
   } else {
     const exists = await prisma.user.findFirst({

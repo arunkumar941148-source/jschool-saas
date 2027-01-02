@@ -313,28 +313,49 @@ function AttendanceContent() {
           </p>
         </div>
 
-        <div className="grid grid-cols-1 gap-2 min-[400px]:grid-cols-2 sm:flex sm:flex-wrap">
-          <select
-            value={classId}
-            onChange={(e) => setClassId(e.target.value)}
-            data-testid="attendance-class-select"
-            className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-semibold text-slate-800 shadow-xs outline-none transition focus:border-orange-500 focus:ring-2 focus:ring-orange-100 sm:w-auto"
-          >
-            {classes.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name} - {c.section}
-                {c.isActing ? ' (Acting)' : ''}
-              </option>
-            ))}
-          </select>
+        <div className="flex flex-wrap items-center gap-2">
+          {user?.role === 'TEACHER' && classes.length <= 1 ? (
+            <span
+              data-testid="attendance-class-locked"
+              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-100 px-3.5 py-2 text-sm font-bold text-slate-800"
+            >
+              <Lock className="h-3.5 w-3.5 text-slate-500" />
+              {classes[0] ? `${classes[0].name} - ${classes[0].section}` : 'Class'}
+            </span>
+          ) : (
+            <select
+              value={classId}
+              onChange={(e) => setClassId(e.target.value)}
+              data-testid="attendance-class-select"
+              className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-semibold text-slate-800 shadow-xs outline-none transition focus:border-orange-500 focus:ring-2 focus:ring-orange-100 sm:w-auto"
+            >
+              {classes.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name} - {c.section}
+                  {c.isActing ? ' (Acting)' : ''}
+                </option>
+              ))}
+            </select>
+          )}
 
-          <input
-            type="date"
-            value={date}
-            onChange={(e) => setDate(e.target.value)}
-            data-testid="attendance-date-input"
-            className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-semibold text-slate-800 shadow-xs outline-none transition focus:border-orange-500 focus:ring-2 focus:ring-orange-100 sm:w-auto"
-          />
+          {user?.role === 'TEACHER' ? (
+            <span
+              data-testid="attendance-date-locked"
+              title="Teachers can only mark today's attendance"
+              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-orange-200 bg-orange-50 px-3.5 py-2 text-sm font-bold text-orange-800"
+            >
+              <Clock className="h-3.5 w-3.5 text-orange-600" />
+              Today: {date}
+            </span>
+          ) : (
+            <input
+              type="date"
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+              data-testid="attendance-date-input"
+              className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-semibold text-slate-800 shadow-xs outline-none transition focus:border-orange-500 focus:ring-2 focus:ring-orange-100 sm:w-auto"
+            />
+          )}
         </div>
       </div>
 
