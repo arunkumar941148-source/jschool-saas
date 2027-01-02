@@ -319,4 +319,68 @@ test.describe('Praise Visibility & Today Strip E2E Suite', () => {
       await owner.dispose();
     }
   });
+
+  test('PV4. Student /student and Parent /parent show only one unified praise section with no duplicate today cards', async ({
+    page,
+    playwright,
+  }) => {
+    const owner = await playwright.request.newContext({ baseURL: BASE_URL });
+    const studentCtx = await playwright.request.newContext({ baseURL: BASE_URL });
+    await loginApi(owner, 'GSAO01', 'Demo@1234');
+    await loginApi(studentCtx, 'GSAS01', '123456');
+    let createdId: string | null = null;
+
+    try {
+      const dashRes = await studentCtx.get('/api/student/dashboard');
+      expect(dashRes.status()).toBe(200);
+      const studentId = (await dashRes.json()).student.id as string;
+
+      const createRes = await owner.post('/api/praises', {
+        data: {
+          recipientType: 'STUDENT',
+          studentId,
+          visibility: 'PARENT_SCOPED',
+          title: 'Unified Portal Check',
+          message: 'Should appear only once for student and parent.',
+        },
+      });
+      expect(createRes.status()).toBe(201);
+      createdId = (await createRes.json()).praise.id as string;
+
+      // Student view
+      await page.goto('/login');
+      await page.getByTestId('login-code-input').fill('GSAS01');
+      await page.getByTestId('login-password-input').fill('123456');
+      await page.getByTestId('login-submit').click();
+      await expect(page).toHaveURL(/\/student/);
+      await page.waitForLoadState('networkidle');
+
+      await expect(page.getByTestId('today-praise-strip')).toHaveCount(1);
+      await expect(page.getByTestId('student-praise-card')).toHaveCount(1);
+      await expect(page.getByText('Unified Portal Check')).toHaveCount(1);
+      await expect(page.getByText(/Praise & Appreciation from Principal/i)).toHaveCount(0);
+
+      // Parent view
+      await page.getByTestId('logout-btn').click();
+      await page.getByTestId('confirm-logout-btn').click();
+      await expect(page).toHaveURL(/\/login/);
+      await page.waitForLoadState('networkidle');
+      await page.getByTestId('login-code-input').fill('GSAP01');
+      await page.getByTestId('login-password-input').fill('123456');
+      await page.getByTestId('login-submit').click();
+      await expect(page).toHaveURL(/\/parent/);
+      await page.waitForLoadState('networkidle');
+
+      await expect(page.getByTestId('today-praise-strip')).toHaveCount(1);
+      await expect(page.getByTestId('parent-praise-card')).toHaveCount(1);
+      await expect(page.getByText('Unified Portal Check')).toHaveCount(1);
+      await expect(page.getByText(/Praise & Appreciation from Principal/i)).toHaveCount(0);
+    } finally {
+      if (createdId) {
+        await owner.delete(`/api/praises/${createdId}`);
+      }
+      await owner.dispose();
+      await studentCtx.dispose();
+    }
+  });
 });

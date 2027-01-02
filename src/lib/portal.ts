@@ -59,12 +59,26 @@ export interface StudentDashboardPayload {
   }>;
   praises: Array<{
     id: string;
+    recipientType: 'STUDENT' | 'TEACHER';
     visibility: string;
     title: string;
     message: string;
     clapCount: number;
+    revokedAt: Date | null;
     givenByName: string;
     createdAt: Date;
+    student: {
+      id: string;
+      full_name: string;
+      admission_no: string;
+      classLabel?: string;
+    } | null;
+    teacher: {
+      id: string;
+      full_name: string;
+      login_code: string;
+      role?: string;
+    } | null;
   }>;
   feeStatus?: {
     enabled: boolean;
@@ -174,6 +188,15 @@ export async function buildStudentDashboardPayload(
             ],
           },
       include: {
+        student: {
+          select: {
+            id: true,
+            full_name: true,
+            admission_no: true,
+            class: { select: { name: true, section: true } },
+          },
+        },
+        user: { select: { id: true, full_name: true, login_code: true, role: true } },
         author: { select: { full_name: true } },
       },
       orderBy: { created_at: 'desc' },
@@ -267,12 +290,30 @@ export async function buildStudentDashboardPayload(
     notices,
     praises: praises.map((p) => ({
       id: p.id,
+      recipientType: p.recipient_type,
       visibility: p.visibility,
       title: p.title,
       message: p.message,
       clapCount: p.clap_count,
+      revokedAt: p.revoked_at,
       givenByName: p.author.full_name,
       createdAt: p.created_at,
+      student: p.student
+        ? {
+            id: p.student.id,
+            full_name: p.student.full_name,
+            admission_no: p.student.admission_no,
+            classLabel: `${p.student.class.name} - ${p.student.class.section}`,
+          }
+        : null,
+      teacher: p.user
+        ? {
+            id: p.user.id,
+            full_name: p.user.full_name,
+            login_code: p.user.login_code,
+            role: p.user.role,
+          }
+        : null,
     })),
   };
 

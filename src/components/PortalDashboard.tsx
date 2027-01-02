@@ -3,11 +3,10 @@
 import React, { useState } from 'react';
 import { LogoutConfirmModal } from '@/components/LogoutConfirmModal';
 import { RaiseRequestPanel } from '@/components/RaiseRequestPanel';
-import { TodayPraiseStrip } from '@/components/TodayPraiseStrip';
 import {
-  PRAISE_VISIBILITY_OPTIONS,
-  type PraiseVisibilityValue,
-} from '@/lib/praiseMeta';
+  TodayPraiseStrip,
+  type TodayPraiseItem,
+} from '@/components/TodayPraiseStrip';
 import {
   GraduationCap,
   CalendarCheck,
@@ -19,7 +18,6 @@ import {
   ChevronUp,
   LogOut,
   Users,
-  Sparkles,
   ShieldAlert,
 } from 'lucide-react';
 
@@ -85,15 +83,7 @@ export interface PortalPayload {
     published_at: string;
     updated_at?: string;
   }>;
-  praises?: Array<{
-    id: string;
-    visibility?: string;
-    title: string;
-    message: string;
-    clapCount?: number;
-    givenByName: string;
-    createdAt: string;
-  }>;
+  praises?: TodayPraiseItem[];
   feeStatus?: {
     enabled: boolean;
     label: string;
@@ -318,59 +308,15 @@ export function PortalDashboard({
           </div>
         )}
 
-        {/* Conditional Today's Praise Strip (hidden completely when 0 praises today) */}
+        {/* Single unified praise section (Today's Praise + deduplicated earlier appreciation) */}
         <TodayPraiseStrip
+          key={data.student.id}
           role={isParent ? 'PARENT' : 'STUDENT'}
           studentId={isParent ? data.student.id : undefined}
+          archivePraises={data.praises}
+          archiveTitle="Praise & Appreciation from Principal"
+          sectionTestId={isParent ? 'parent-praise-card' : 'student-praise-card'}
         />
-
-        {/* Praise / Appreciation Card */}
-        {data.praises && data.praises.length > 0 && (
-          <div
-            data-testid={isParent ? 'parent-praise-card' : 'student-praise-card'}
-            className="rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50 to-teal-50 p-4 shadow-[0_4px_20px_-4px_rgba(16,185,129,0.14)]"
-          >
-            <div className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-emerald-700">
-              <Sparkles className="h-4 w-4" />
-              Praise &amp; Appreciation from Principal
-            </div>
-            <div className="space-y-2">
-              {data.praises.map((p) => {
-                const visMeta = p.visibility
-                  ? PRAISE_VISIBILITY_OPTIONS[p.visibility as PraiseVisibilityValue]
-                  : null;
-                return (
-                  <div
-                    key={p.id}
-                    className="rounded-xl bg-white/90 p-3 ring-1 ring-emerald-200/70"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="text-xs font-extrabold text-slate-900">
-                        {p.title}
-                      </p>
-                      {visMeta && (
-                        <span
-                          className={`rounded-full px-2 py-0.5 text-[9px] font-bold uppercase ring-1 ring-inset ${visMeta.badgeClass}`}
-                        >
-                          {visMeta.label}
-                        </span>
-                      )}
-                    </div>
-                    <p className="mt-0.5 text-xs text-slate-600">{p.message}</p>
-                    <div className="mt-1 flex items-center justify-between text-[10px] font-semibold text-emerald-700">
-                      <span>— {p.givenByName}</span>
-                      {typeof p.clapCount === 'number' && p.clapCount > 0 && (
-                        <span className="text-slate-500">
-                          {p.clapCount} acknowledged
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        )}
 
         <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2">
           {/* Attendance Tile */}

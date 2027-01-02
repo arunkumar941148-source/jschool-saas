@@ -772,7 +772,14 @@ test.describe('JSchool SaaS v2.2 E2E Suite', () => {
     await expect(page.getByTestId('login-code-input')).toHaveValue('GSAS01');
     await page.getByTestId('login-submit').click();
     await expect(page).toHaveURL(/\/student/);
-    await expect(page.getByTestId('student-praise-card')).toContainText(
+    await page.waitForLoadState('networkidle');
+    const studentPraiseCard = page.getByTestId('student-praise-card');
+    await expect(studentPraiseCard).toBeVisible();
+    const studentEarlierToggle = studentPraiseCard.getByTestId('earlier-praise-toggle');
+    if ((await studentEarlierToggle.count()) > 0) {
+      await studentEarlierToggle.click();
+    }
+    await expect(studentPraiseCard).toContainText(
       'Best Attendance & Discipline'
     );
 
@@ -786,7 +793,14 @@ test.describe('JSchool SaaS v2.2 E2E Suite', () => {
     await expect(page.getByTestId('login-code-input')).toHaveValue('GSAP01');
     await page.getByTestId('login-submit').click();
     await expect(page).toHaveURL(/\/parent/);
-    await expect(page.getByTestId('parent-praise-card')).toContainText(
+    await page.waitForLoadState('networkidle');
+    const parentPraiseCard = page.getByTestId('parent-praise-card');
+    await expect(parentPraiseCard).toBeVisible();
+    const parentEarlierToggle = parentPraiseCard.getByTestId('earlier-praise-toggle');
+    if ((await parentEarlierToggle.count()) > 0) {
+      await parentEarlierToggle.click();
+    }
+    await expect(parentPraiseCard).toContainText(
       'Best Attendance & Discipline'
     );
   });
